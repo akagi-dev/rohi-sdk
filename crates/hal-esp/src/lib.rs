@@ -91,9 +91,8 @@
 //!
 //! # Core concepts
 //!
-//! * **One place for pins.** Pin numbers and bus configuration appear only in
-//!   `board::altruist_urban`. `rohi-hal` drivers and firmware tasks never name a
-//!   pin.
+//! * **One place for pins.** Pin numbers and bus configuration appear in the
+//!   board modules. `rohi-hal` drivers and firmware tasks never name a pin.
 //! * **Chip independent API, chip specific backend.** The board API is the same
 //!   for both chips; the chip feature selects the module that owns the pin map
 //!   and the `esp-hal` peripheral types.
@@ -118,6 +117,7 @@
 //! |------|------|
 //! | `board::altruist_urban` | Pin assignments, bus configuration and the peripheral bundle `AltruistUrban` of the Altruist Urban, per chip feature |
 //! | `board::altruist_urban::Runtime` | The peripherals the board does not use (timer group 0 and software interrupt of `esp-rtos`, Wi-Fi, Bluetooth, flash), for the runtime, the radios and the configuration store |
+//! | `board::altruist_insight` | ESP32-C6 Insight I²C pin assignments and peripheral bundle |
 //! | `I2sMicrophone` | I²S microphone [`AudioSource`](rohi_hal::sensors::noise::AudioSource) of the noise driver |
 //! | `MicrophoneError` | Error of the microphone |
 //!
@@ -131,6 +131,8 @@
 //! * `board::altruist_urban`: `Hardware::split`, `Hardware::take_meshtastic_uart`,
 //!   `AltruistUrban::new`, `AltruistUrban`, `Runtime`, `Error`, `SDS011_BAUD_RATE`;
 //!   the pin tables.
+//! * `board::altruist_insight`: `Hardware::split`, `AltruistInsight::new`,
+//!   `AltruistInsight`, `Runtime`; available with `esp32c6`.
 //! * `I2sMicrophone` and `MicrophoneError`: audio source.
 //! * The portable side of each item: [`rohi_hal::sensors`], [`rohi_hal::runtime`].
 //!

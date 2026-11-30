@@ -34,7 +34,7 @@ revision = "ESP32-C6 (airalab/hardware, Altruist/Insight)"
 chip = "esp32c6"
 rohi_support = "other-firmware-only"
 firmware = ["altruist-firmware"]
-summary = "Indoor station with a display and an SCD4x CO2 sensor. ROHI has no Insight board module, firmware or display driver; only the independent altruist-firmware targets it."
+summary = "Indoor station with a display and an SCD41 CO2 sensor. ROHI provides an ESP32-C6 board I²C interface but no Insight firmware or display driver; only the independent altruist-firmware targets it. The ROHI board mapping is not verified on hardware."
 upstream = ["up-insight"]
 
 # --- Firmware -------------------------------------------------------------------------------------------------
@@ -190,10 +190,9 @@ missing = [
 id = "uc-insight"
 title = "Run ROHI on Altruist Insight"
 verdict = "unsupported"
-summary = "No ROHI firmware or board module exists for the Insight and no display driver exists. The SCD4x driver exists in the SDK, but nothing integrates it on this board."
+summary = "The ROHI SDK provides the Insight I²C board interface and SCD4x driver, but no Insight firmware or display driver exists and the board has not been verified on hardware."
 capabilities = ["scd4x", "display"]
 missing = [
-  "Insight board module in rohi-hal-esp",
   "Display driver",
   "Insight firmware",
   "Hardware verification",
@@ -350,6 +349,12 @@ id = "src-board-c6"
 kind = "source"
 title = "C6 board module"
 reference = "crates/hal-esp/src/board/altruist_urban/esp32c6.rs"
+
+[[evidence]]
+id = "src-board-insight"
+kind = "source"
+title = "Insight C6 board module and I2C pin map"
+reference = "crates/hal-esp/src/board/altruist_insight/mod.rs"
 
 [[evidence]]
 id = "test-bmx280"
@@ -1086,9 +1091,9 @@ simulation = "none"
 target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = [
-  "The driver exists, but no ROHI firmware or Insight board module wires it.",
+  "The Insight board module exposes the I²C bus and the bring-up example uses the SCD4x driver, but no ROHI Insight firmware integrates it and no hardware test is recorded.",
 ]
-evidence = ["src-scd4x", "test-scd4x", "up-insight-scd4x"]
+evidence = ["src-scd4x", "test-scd4x", "up-insight-scd4x", "src-board-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"

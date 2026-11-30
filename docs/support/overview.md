@@ -50,8 +50,9 @@ another project's firmware targets it) and `not-integrated` (SDK pieces may exis
 
 These answers come from the matrix at the time of writing; the [matrix](matrix.md) is authoritative.
 
-**Does ROHI support Altruist Insight?** No. The Insight is documented upstream and the independent altruist-firmware
-targets it, but ROHI has no board module, firmware or display driver for it. Only the SCD4x driver exists in the SDK.
+**Does ROHI support Altruist Insight?** The SDK provides an ESP32-C6 board I²C interface and an SCD4x driver, but no
+Insight firmware or display driver. The independent altruist-firmware targets it; the ROHI board support has not been
+verified on hardware.
 
 **Can I measure CO₂ with Altruist Urban?** Not on the stock board: the Urban has no SCD4x. The ROHI Urban firmware
 starts the SCD4x driver, so a sensor on the I²C bus might work, but upstream does not document how to attach one and it is

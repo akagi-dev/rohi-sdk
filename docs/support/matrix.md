@@ -14,7 +14,7 @@ Reviewed on 2026-11-12, schema version 1. The data is published as [`device-matr
 
 - **Altruist Urban** (esp32c6): Outdoor air-quality station: SDS011, BME280 and ICS-43434 microphone. The ROHI C6 pin map is taken from the upstream schematic and is not yet verified on hardware.
 - **Altruist Urban (legacy)** (esp32c3): Legacy ESP32-C3 variant of the Urban. The ROHI pin map is checked against the Urban pinout, but airalab/hardware documents only the ESP32-C6 board, so there is no upstream schematic for this variant.
-- **Altruist Insight** (esp32c6): Indoor station with a display and an SCD4x CO2 sensor. ROHI has no Insight board module, firmware or display driver; only the independent altruist-firmware targets it.
+- **Altruist Insight** (esp32c6): Indoor station with a display and an SCD41 CO2 sensor. ROHI provides an ESP32-C6 board I²C interface but no Insight firmware or display driver; only the independent altruist-firmware targets it. The ROHI board mapping is not verified on hardware.
 
 ## Firmware
 
@@ -259,12 +259,12 @@ Limitations of I²S microphone noise level:
 
 | Capability | Board part | Implementation | Integration | Host tests | Simulation | Target build | Hardware | Evidence |
 |------------|------------|----------------|-------------|------------|------------|--------------|----------|----------|
-| SCD40 / SCD41 CO2 | documented | implemented | not-integrated | passing | none | not-built | **not-verified** | source [scd4x.rs](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), test [scd4x tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), upstream [Insight SCD4x datasheet](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/Docs/Datasheets/CD_DS_SCD4x_Datasheet_D1.pdf) |
+| SCD40 / SCD41 CO2 | documented | implemented | not-integrated | passing | none | not-built | **not-verified** | source [scd4x.rs](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), test [scd4x tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), upstream [Insight SCD4x datasheet](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/Docs/Datasheets/CD_DS_SCD4x_Datasheet_D1.pdf), source [Insight C6 board module and I2C pin map](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal-esp/src/board/altruist_insight/mod.rs) |
 | Display | documented | not-implemented | not-integrated | none | none | not-built | **not-verified** | upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
 
 Limitations of SCD40 / SCD41 CO2:
 
-- The driver exists, but no ROHI firmware or Insight board module wires it.
+- The Insight board module exposes the I²C bus and the bring-up example uses the SCD4x driver, but no ROHI Insight firmware integrates it and no hardware test is recorded.
 
 Limitations of Display:
 
@@ -291,7 +291,7 @@ Limitations of Display:
 |----------|---------|---------|
 | Measure CO2 with Altruist Urban | **unsupported** | The Urban board carries no SCD4x. The firmware runs the SCD4x driver and would read a sensor wired to the I²C bus, but no wiring is documented upstream and nothing was verified. |
 | Measure environmental noise with ROHI | **partial** | The Urban microphone yields unweighted dB SPL from the nominal ICS-43434 sensitivity. There is no per-device calibration and no A-weighting, so it is not dBA and not comparable to a calibrated sound level meter. |
-| Run ROHI on Altruist Insight | **unsupported** | No ROHI firmware or board module exists for the Insight and no display driver exists. The SCD4x driver exists in the SDK, but nothing integrates it on this board. |
+| Run ROHI on Altruist Insight | **unsupported** | The ROHI SDK provides the Insight I²C board interface and SCD4x driver, but no Insight firmware or display driver exists and the board has not been verified on hardware. |
 | Build a water-quality monitor with existing ROHI firmware | **unsupported** | ROHI has no water-quality sensor driver (pH, turbidity, conductivity, temperature probes), no such board and no firmware. A new device would reuse the SDK services but needs all sensing work. |
 
 Still missing for "Measure CO2 with Altruist Urban":
@@ -307,7 +307,6 @@ Still missing for "Measure environmental noise with ROHI":
 
 Still missing for "Run ROHI on Altruist Insight":
 
-- Insight board module in rohi-hal-esp
 - Display driver
 - Insight firmware
 - Hardware verification
