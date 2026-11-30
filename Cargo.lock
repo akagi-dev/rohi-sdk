@@ -52,6 +52,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c583acf993cf4245c4acb0a2cc2ab1f9cc097de73411bb6d3647ff6af2b1013d"
 
 [[package]]
+name = "altruist-insight"
+version = "0.8.0"
+dependencies = [
+ "critical-section",
+ "embassy-embedded-hal",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+ "esp-rtos",
+ "log",
+ "rohi-sdk",
+ "static_cell",
+]
+
+[[package]]
 name = "altruist-urban"
 version = "0.8.0"
 dependencies = [

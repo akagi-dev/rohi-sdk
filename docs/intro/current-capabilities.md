@@ -5,7 +5,7 @@ this page is an overview.
 
 | Area | State |
 |------|-------|
-| Boards | Altruist Urban on ESP32-C3 and ESP32-C6 with the ROHI firmware. The C6 pin map comes from the upstream schematic and is **not verified on hardware**. Altruist Insight is **not** supported by ROHI. |
+| Boards | Altruist Urban on ESP32-C3 and ESP32-C6, plus headless Altruist Insight on ESP32-C6 with SCD41 and BLE Control only. The C6 pin maps and Insight runtime are **not verified on hardware**; see the [Insight workflow and security limits](../getting-started/build-and-test.md#altruist-insight-headless-esp32-c6). |
 | Sensors | BMP280/BME280, SCD40/SCD41, SDS011, I²S microphone noise level (unweighted dB SPL, not dBA). See [Sensors](https://docs.rs/rohi-hal/latest/rohi_hal/sensors/index.html). |
 | Configuration | typed sections in a power-fail-safe store; only the user's overrides are persisted: [Configuration store](https://docs.rs/rohi-config) |
 | Networking | Wi-Fi station, DNS and TCP: [Networking](https://docs.rs/rohi-net) |

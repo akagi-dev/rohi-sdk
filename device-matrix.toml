@@ -3,7 +3,7 @@
 # Missing evidence is `not-verified`, never success or failure. `hardware_verification = "verified"` requires a
 # `hw-report` evidence item.
 schema_version = 1
-reviewed = "2026-11-12"
+reviewed = "2026-11-30"
 
 # --- Boards ---------------------------------------------------------------------------------------------------
 
@@ -32,9 +32,9 @@ id = "altruist-insight-esp32c6"
 name = "Altruist Insight"
 revision = "ESP32-C6 (airalab/hardware, Altruist/Insight)"
 chip = "esp32c6"
-rohi_support = "other-firmware-only"
-firmware = ["altruist-firmware"]
-summary = "Indoor station with a display and an SCD41 CO2 sensor. ROHI provides an ESP32-C6 board I²C interface but no Insight firmware or display driver; only the independent altruist-firmware targets it. The ROHI board mapping is not verified on hardware."
+rohi_support = "supported"
+firmware = ["rohi-altruist-insight", "altruist-firmware"]
+summary = "Indoor station with an SCD41 CO2 sensor. ROHI provides headless SCD41 sensing and open BLE Control without Wi-Fi/IP; display support is not implemented. Board mapping, sensing and BLE are not verified on hardware."
 upstream = ["up-insight"]
 
 # --- Firmware -------------------------------------------------------------------------------------------------
@@ -46,6 +46,14 @@ owner = "rohi"
 location = "firmwares/altruist-urban"
 chips = ["esp32c3", "esp32c6"]
 summary = "Rust firmware of this repository, selected per chip by the `esp32c3` / `esp32c6` feature."
+
+[[firmware]]
+id = "rohi-altruist-insight"
+name = "ROHI altruist-insight"
+owner = "rohi"
+location = "firmwares/altruist-insight"
+chips = ["esp32c6"]
+summary = "Headless ESP32-C6 firmware: SCD41 sensing, configuration, RAM diagnostics and system actions over open BLE Control; no Wi-Fi/IP runtime."
 
 [[firmware]]
 id = "altruist-firmware"
@@ -189,12 +197,11 @@ missing = [
 [[use_case]]
 id = "uc-insight"
 title = "Run ROHI on Altruist Insight"
-verdict = "unsupported"
-summary = "The ROHI SDK provides the Insight I²C board interface and SCD4x driver, but no Insight firmware or display driver exists and the board has not been verified on hardware."
-capabilities = ["scd4x", "display"]
+verdict = "partial"
+summary = "The headless altruist-insight firmware integrates SCD41 sensing and open BLE Control without Wi-Fi/IP. Display support is absent, and sensing, BLE advertising and actions are not verified on hardware."
+capabilities = ["scd4x", "ble-control", "display"]
 missing = [
   "Display driver",
-  "Insight firmware",
   "Hardware verification",
 ]
 
@@ -355,6 +362,18 @@ id = "src-board-insight"
 kind = "source"
 title = "Insight C6 board module and I2C pin map"
 reference = "crates/hal-esp/src/board/altruist_insight/mod.rs"
+
+[[evidence]]
+id = "src-fw-insight"
+kind = "source"
+title = "Headless Insight firmware and Control composition"
+reference = "firmwares/altruist-insight/src"
+
+[[evidence]]
+id = "doc-fw-insight"
+kind = "source"
+title = "Insight local build commands, BLE access and hardware checklist"
+reference = "docs/getting-started/build-and-test.md"
 
 [[evidence]]
 id = "test-bmx280"
@@ -1082,21 +1101,83 @@ evidence = ["up-altruist-fw"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
 capability = "scd4x"
 board_part = "documented"
 implementation = "implemented"
-integration = "not-integrated"
+integration = "integrated"
 host_tests = "passing"
 simulation = "none"
 target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = [
-  "The Insight board module exposes the I²C bus and the bring-up example uses the SCD4x driver, but no ROHI Insight firmware integrates it and no hardware test is recorded.",
+  "Uses the schematic-backed Insight I²C bus and shared SCD4x driver. No sensor acquisition or error-recovery run on physical Insight hardware is recorded.",
+  "Local ESP32-C6 check/build commands are documented; there is no dedicated Insight CI build yet.",
 ]
-evidence = ["src-scd4x", "test-scd4x", "up-insight-scd4x", "src-board-insight"]
+evidence = ["src-scd4x", "test-scd4x", "up-insight-scd4x", "src-board-insight", "src-fw-insight", "doc-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "ble-control"
+board_part = "documented"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "none"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = [
+  "Open BLE: no pairing, bonding, encryption or authentication. Nearby centrals can read diagnostics, change exposed settings and invoke system actions.",
+  "Advertising, reconnects and Control actions require physical Insight verification; suitable only for a trusted, supervised MVP environment.",
+]
+evidence = ["src-fw-insight", "doc-fw-insight", "up-insight"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "config-store"
+board_part = "not-applicable"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "none"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = ["Only the configuration sections composed by Insight are exposed; flash persistence has not been verified on a board."]
+evidence = ["src-fw-insight", "src-config-esp"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "logging"
+board_part = "not-applicable"
+implementation = "partial"
+integration = "integrated"
+host_tests = "none"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = ["RAM diagnostics only; no persistent flash log archive or MicroSD. Logs are lost on reboot."]
+evidence = ["src-fw-insight", "doc-fw-insight"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "system"
+board_part = "not-applicable"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "none"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = ["System information and actions are exposed over open BLE; reboot and reset behavior require on-device verification."]
+evidence = ["src-fw-insight", "doc-fw-insight"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
 capability = "display"
 board_part = "documented"
 implementation = "not-implemented"

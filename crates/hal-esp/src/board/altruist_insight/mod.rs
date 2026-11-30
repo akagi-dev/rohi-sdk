@@ -41,7 +41,8 @@
 //! has not been verified on hardware.
 //!
 //! Only the I2C bus is initialized. Display, BME680, MicroSD, LEDs and buttons
-//! are not implemented here; no Insight firmware is provided.
+//! are not implemented here. The `firmwares/altruist-insight` package provides
+//! headless SCD41 sensing and BLE Control; it is not verified on hardware.
 //!
 //! Check the bring-up example with:
 //!

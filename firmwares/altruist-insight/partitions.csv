@@ -1,0 +1,5 @@
+# Altruist Insight, ESP32-C6-WROOM-1-N8 (8 MiB flash).
+# No persistent log partition: logging is RAM-only.
+# Name, Type, SubType, Offset, Size, Flags
+rohi-cfg, data, 0x40, 0x10000, 0x4000,
+factory, app, factory, 0x20000, 0x7E0000,

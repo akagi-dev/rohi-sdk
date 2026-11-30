@@ -24,7 +24,7 @@
 //! |----------|--------|------------|
 //! | Portable | [`rohi-sensors`](../../rohi_sensors/index.html), [`rohi-hal`](../../rohi_hal/index.html), [`rohi-config`](../../rohi_config/index.html), [`rohi-config-derive`](../../rohi_config_derive/index.html), [`rohi-service`](../../rohi_service/index.html), [`rohi-service-derive`](../../rohi_service_derive/index.html), [`rohi-net`](../../rohi_net/index.html), [`rohi-identity`](../../rohi_identity/index.html), [`rohi-location`](../../rohi_location/index.html), [`rohi-system`](../../rohi_system/index.html), [`rohi-crash`](../../rohi_crash/index.html), [`rohi-time`](../../rohi_time/index.html), [`rohi-time-ntp`](../../rohi_time_ntp/index.html), [`rohi-telemetry-robonomics`](../../rohi_telemetry_robonomics::wire/index.html), [`rohi-connectivity`](../../rohi_connectivity/index.html), [`rohi-control-proto`](../../rohi_control_proto/index.html), [`rohi-control`](../../rohi_control/index.html), [`rohi-control-ble`](../../rohi_control_ble/index.html) | `no_std`, no allocation, no MCU HAL, builds and tests on the host (the derive crates are proc-macros that run at build time) |
 //! | ESP-specific | [`rohi-hal-esp`](../../rohi_hal_esp/index.html), [`rohi-config-esp`](../../rohi_config_esp/index.html), [`rohi-net-esp`](../../rohi_net_esp/index.html), [`rohi-crash-esp`](../../rohi_crash_esp/index.html) | `no_std`, depend on `esp-hal` / `esp-radio` / `esp-storage` / `embassy-net` / TrouBLE; empty without a chip feature, so they stay buildable on the host |
-//! | Product | `altruist-urban` (`firmwares/altruist-urban`), `examples` | the portable application plus its platform: per chip feature the ESP platform (choose the chip, size the resources, spawn the tasks) or, with `std`, the host platform (`altruist-urban`) |
+//! | Product | `altruist-urban`, `altruist-insight` (`firmwares/`), `examples` | portable compositions plus their platforms: Urban supports ESP and `std`; headless Insight supports ESP32-C6 with BLE only |
 //! | Host platform | [`rohi-net-std`](../../rohi_net_std/index.html), [`rohi-control-tcp`](../../rohi_control_tcp/index.html) (`no_std`), `rohi-sim` | `std`; host DNS, TCP and UDP, the BlueZ BLE peripheral, the TCP control transport and the simulated world; never depend on ESP crates |
 //! | Desktop | [`rohi`](../../rohi/index.html) (`tools/rohi`) | `std`; talks to a device over BLE, or over TCP to a device that serves it, such as the `std` Altruist Urban |
 //!
@@ -81,12 +81,17 @@
 //! | Host | developer machine | none | the host triple | `cargo test`, `cargo clippy`, `cargo doc` |
 //! | ESP32-C3 | ESP32-C3 | `esp32c3` | `riscv32imc-unknown-none-elf` | `cargo check-esp32c3`, `cargo build-esp32c3` |
 //! | ESP32-C6 | ESP32-C6 | `esp32c6` | `riscv32imac-unknown-none-elf` | `cargo check-esp32c6`, `cargo build-esp32c6` |
+//! | Altruist Insight | ESP32-C6 | `esp32c6` | `riscv32imac-unknown-none-elf` | `cargo check-insight`, `cargo build-insight`, `cargo flash-insight` |
 //!
 //! The `check-*` and `build-*` aliases are defined in `.cargo/config.toml` and
 //! expand to `cargo [check|build --release] -p altruist-urban --no-default-features
 //! --features <chip> --target <triple>`. CI additionally runs
 //! `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` on the
 //! host and clippy for the ESP packages per chip.
+//! The Insight aliases select `-p altruist-insight`; `flash-insight` overrides
+//! the target runner to select Insight's own partition table. Insight starts
+//! BLE but no Wi-Fi/IP runtime, even though its SDK feature graph includes
+//! shared networking abstractions.
 //!
 //! **One chip at a time.** Never validate with `--all-features` or
 //! `--workspace`: `esp32c3` and `esp32c6` are mutually exclusive. The firmware
@@ -96,17 +101,20 @@
 //! `cargo` command builds for the host and the chip is always explicit.
 //!
 //! **Host default members.** `cargo test` and `cargo clippy` at the root run on
-//! `default-members`: `crates/*`, `tools/*` and `firmwares/altruist-urban`. The platform
+//! `default-members`: `crates/*`, `tools/*` and both firmware packages. The platform
 //! crates compile on the host without a chip feature (they are empty), so they
 //! are covered; `altruist-urban` is covered through its portable part (no
 //! platform feature). Its `std` platform and end-to-end tests need features,
 //! `cargo test -p altruist-urban --features std,std-tcp,sensor-simulator`; the
 //! `std` and ESP platforms exclude each other. ESP firmware and examples are
 //! built per chip only.
+//! Insight's portable composition is host-tested without features; its
+//! hardware binary requires `esp32c6`.
 //!
 //! | Crate | Feature | Meaning |
 //! |-------|---------|---------|
 //! | `altruist-urban` | `esp32c3` / `esp32c6` | chip selection, forwarded to `rohi-sdk` and every `esp-*` dependency |
+//! | `altruist-insight` | `esp32c6` | headless Insight hardware binary with SCD41 and BLE Control; no `std` application |
 //! | `rohi-sdk` | `esp32c3` / `esp32c6` | chip selection, forwarded to every `*-esp` crate; implies `esp` |
 //! | `rohi-sdk` | `config`, `service`, `time`, `sensors`, `hal`, `net`, `ntp`, `identity`, `location`, `system`, `control`, `ble`, `connectivity`, `esp`, `heap-stats`, `std` | re-export areas, see the crate page; all off by default |
 //! | `rohi-hal-esp`, `rohi-config-esp`, `rohi-net-esp` | `esp32c3` / `esp32c6` | chip selection; no feature means an empty crate |

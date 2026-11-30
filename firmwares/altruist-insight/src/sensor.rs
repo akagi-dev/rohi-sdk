@@ -1,0 +1,189 @@
+///////////////////////////////////////////////////////////////////////////////
+//
+//  Copyright 2025-2026 Akagi Engineering <admin@akagi.dev>
+//
+//  Licensed under the Apache License, Version 2.0 (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+///////////////////////////////////////////////////////////////////////////////
+
+use rohi_sdk::sensors::runtime::MeasurementHandle;
+use rohi_sdk::sensors::{MeasurementsSnapshot, SensorErrorCode, SensorKind, SensorState};
+use rohi_sdk::service::{
+    EnumDescriptor, EnumVariant, FieldDescriptor, Service, ServiceHealth, ServiceSummary, Status,
+    StatusWriter, Unit, ValueKind, WriteError, service_id,
+};
+
+use crate::RawMutex;
+
+/// Insight's SCD41 lifecycle, read from the one measurement owner.
+///
+/// The `sensors` service owns the standard measurement schema. This adapter
+/// adds model, state, availability (`Ready`), error count, last error and last
+/// success time without owning or caching a second sensor state.
+pub struct Scd41Service<'a>(pub MeasurementHandle<'a, RawMutex>);
+
+impl Service for Scd41Service<'_> {
+    const ID: u32 = service_id("scd41");
+    const NAME: &'static str = "scd41";
+}
+
+impl Status for Scd41Service<'_> {
+    const VERSION: u16 = 1;
+    const ESSENTIAL: bool = false;
+    const STATUS_SCHEMA: &'static [FieldDescriptor] = &[
+        FieldDescriptor::new(1, "model", ValueKind::String),
+        FieldDescriptor::new(2, "state", ValueKind::Enum).with_enum(1),
+        FieldDescriptor::new(3, "available", ValueKind::Bool),
+        FieldDescriptor::new(4, "error_count", ValueKind::U64),
+        FieldDescriptor::new(5, "last_error", ValueKind::String),
+        FieldDescriptor::new(6, "last_success_ms", ValueKind::U64).unit(Unit::Ms),
+    ];
+    const ENUMS: &'static [EnumDescriptor] = &[EnumDescriptor::new(
+        1,
+        &[
+            EnumVariant::new(0, "not_detected"),
+            EnumVariant::new(1, "initializing"),
+            EnumVariant::new(2, "warming_up"),
+            EnumVariant::new(3, "ready"),
+            EnumVariant::new(4, "degraded"),
+            EnumVariant::new(5, "error"),
+        ],
+    )];
+
+    async fn summary(&self) -> ServiceSummary {
+        let health = match self.0.snapshot().await {
+            Ok(snapshot) => match snapshot.sensor_statuses.get(SensorKind::Scd4x).state {
+                SensorState::Ready => ServiceHealth::Ok,
+                SensorState::Degraded => ServiceHealth::Degraded,
+                SensorState::Error => ServiceHealth::Error,
+                _ => ServiceHealth::Unknown,
+            },
+            Err(_) => ServiceHealth::Unknown,
+        };
+        ServiceSummary::new(health)
+    }
+
+    async fn status(&self, out: &mut impl StatusWriter) -> Result<(), WriteError> {
+        if let Ok(snapshot) = self.0.snapshot().await {
+            write(out, &snapshot)?;
+        }
+        Ok(())
+    }
+}
+
+fn write(out: &mut impl StatusWriter, snapshot: &MeasurementsSnapshot) -> Result<(), WriteError> {
+    let status = snapshot.sensor_statuses.get(SensorKind::Scd4x);
+    out.text(1, "SCD41")?;
+    out.variant(
+        2,
+        match status.state {
+            SensorState::NotDetected => 0,
+            SensorState::Initializing => 1,
+            SensorState::WarmingUp => 2,
+            SensorState::Ready => 3,
+            SensorState::Degraded => 4,
+            SensorState::Error => 5,
+        },
+    )?;
+    out.bool(3, status.state == SensorState::Ready)?;
+    out.u64(4, status.error_count.into())?;
+    if let Some(error) = status.last_error {
+        out.text(
+            5,
+            match error {
+                SensorErrorCode::Timeout => "timeout",
+                SensorErrorCode::Bus => "bus",
+                SensorErrorCode::Crc => "crc",
+                SensorErrorCode::InvalidData => "invalid_data",
+                SensorErrorCode::NotReady => "not_ready",
+                SensorErrorCode::Calibration => "calibration",
+                SensorErrorCode::Unknown => "unknown",
+            },
+        )?;
+    }
+    if let Some(time) = status.last_success_at {
+        out.u64(6, time.millis)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use rohi_sdk::sensors::{
+        Celsius, MeasurementStore, MeasurementUpdate, Ppm, RelativeHumidity, Scd4xUpdate,
+        SensorEvent,
+    };
+    use rohi_sdk::service::Value;
+    use rohi_sdk::time::MonotonicTimestamp;
+
+    #[derive(Default)]
+    struct Fields(std::vec::Vec<(u32, Value)>);
+
+    impl StatusWriter for Fields {
+        fn put(&mut self, id: u32, value: Value) -> Result<(), WriteError> {
+            self.0.push((id, value));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn lifecycle_and_failures_are_visible_without_duplicate_state() {
+        let time = MonotonicTimestamp::from_millis(100);
+        let mut store = MeasurementStore::new();
+        for (state, variant) in [
+            (SensorState::NotDetected, 0),
+            (SensorState::Initializing, 1),
+            (SensorState::WarmingUp, 2),
+            (SensorState::Ready, 3),
+            (SensorState::Degraded, 4),
+            (SensorState::Error, 5),
+        ] {
+            store.apply(SensorEvent::StateChanged {
+                sensor: SensorKind::Scd4x,
+                state,
+                timestamp: time,
+            });
+            let mut out = Fields::default();
+            write(&mut out, &store.snapshot(time)).unwrap();
+            assert!(out.0.contains(&(2, Value::Enum(variant))));
+            assert!(
+                out.0
+                    .contains(&(3, Value::Bool(state == SensorState::Ready)))
+            );
+        }
+        store.apply(SensorEvent::Error {
+            sensor: SensorKind::Scd4x,
+            error: SensorErrorCode::Timeout,
+            timestamp: time,
+        });
+        let mut out = Fields::default();
+        write(&mut out, &store.snapshot(time)).unwrap();
+        assert!(out.0.contains(&(4, Value::U64(1))));
+        assert!(out.0.contains(&(5, Value::text("timeout").unwrap())));
+        store.apply(SensorEvent::Measurements(MeasurementUpdate::Scd4x(
+            Scd4xUpdate {
+                co2: Ppm(640.0),
+                temperature: Celsius(22.0),
+                humidity: RelativeHumidity(40.0),
+                timestamp: time,
+            },
+        )));
+        let mut out = Fields::default();
+        write(&mut out, &store.snapshot(time)).unwrap();
+        assert!(out.0.contains(&(2, Value::Enum(3))));
+        assert!(out.0.contains(&(6, Value::U64(100))));
+        assert!(!out.0.iter().any(|(id, _)| *id == 5));
+    }
+}

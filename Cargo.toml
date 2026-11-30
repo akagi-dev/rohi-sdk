@@ -10,11 +10,11 @@ rust-version = "1.99.1"
 [workspace]
 members = ["crates/*", "firmwares/*", "tools/*", "examples"]
 # Host commands (`cargo test`, `cargo clippy`) cover the portable crates, the
-# desktop tools and the portable part of `altruist-urban`. Its host platform is
+# desktop tools and the portable firmware compositions. Urban's host platform is
 # built with `--features std,std-tcp,sensor-simulator`; its ESP platform and the
 # examples are built per chip, see the `check-*` / `build-*` aliases in
 # `.cargo/config.toml`.
-default-members = ["crates/*", "tools/*", "firmwares/altruist-urban"]
+default-members = ["crates/*", "tools/*", "firmwares/altruist-urban", "firmwares/altruist-insight"]
 resolver = "2"
 
 [workspace.dependencies]
