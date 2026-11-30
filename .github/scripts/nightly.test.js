@@ -13,28 +13,44 @@ const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const missing = () => { const error = new Error('not found'); error.status = 404; throw error; };
 
 function fixture() {
-  const state = { master: sha, tag: old, release: null, assets: [], calls: [], comparison: 'ahead' };
+  const state = { master: sha, tag: old, tags: {}, release: null, assets: [], calls: [], comparison: 'ahead' };
+  const releaseTag = options => {
+    const ref = `tags/${options.tag_name}`;
+    const target = options.target_commitish === 'master' ? state.master : options.target_commitish;
+    if (ref === 'tags/nightly') state.tag ||= target;
+    else state.tags[ref] ||= target;
+  };
   const api = {
     rest: {
       git: {
-        getRef: async () => state.tag ? { data: {} } : missing(),
+        getRef: async ({ ref }) => (ref === 'tags/nightly' ? state.tag : state.tags[ref])
+          ? { data: {} } : missing(),
         updateRef: async ({ sha }) => { state.calls.push('tag'); state.tag = sha; },
         createRef: async ({ sha }) => { state.calls.push('tag'); state.tag = sha; },
+        deleteRef: async ({ ref }) => {
+          state.calls.push(`delete:${ref}`);
+          if (!state.tags[ref]) missing();
+          delete state.tags[ref];
+          return { data: {} };
+        },
       },
       repos: {
         getBranch: async () => ({ data: { commit: { sha: state.master } } }),
         getCommit: async () => ({ data: { sha: state.tag } }),
-        getReleaseByTag: async () => state.release && !state.release.draft ? { data: { ...state.release } } : missing(),
+        getReleaseByTag: async ({ tag }) => state.release && state.release.tag_name === tag && !state.release.draft
+          ? { data: { ...state.release } } : missing(),
         listReleases: () => {},
         compareCommitsWithBasehead: async () => ({ data: { status: state.comparison } }),
         createRelease: async options => {
           state.calls.push('create');
           state.release = { id: 1, ...options };
+          releaseTag(state.release);
           return { data: { ...state.release } };
         },
         updateRelease: async options => {
           state.calls.push(options.draft ? 'draft' : 'publish');
           Object.assign(state.release, options);
+          releaseTag(state.release);
           return { data: { ...state.release } };
         },
         listReleaseAssets: () => {},
@@ -113,20 +129,46 @@ test('failed upload leaves a draft and a retry replaces partial assets', async t
   assert.equal(await nightly.shouldBuild(api, context), false);
 });
 
-test('first publication creates a tag and resumes a draft without a tag', async t => {
+for (const failure of ['upload', 'digest', 'asset set']) {
+  test(`first publication keeps nightly absent on ${failure} failure and resumes the staged draft`, async t => {
+    const dir = images(t);
+    const { state, api } = fixture();
+    state.tag = null;
+    const upload = api.rest.repos.uploadReleaseAsset;
+    api.rest.repos.uploadReleaseAsset = async options => {
+      if (failure === 'upload') throw new Error('upload failed');
+      const result = await upload(options);
+      if (failure === 'digest') result.data.digest = `sha256:${'0'.repeat(64)}`;
+      if (failure === 'asset set' && options.name === 'manifest.json') state.assets.pop();
+      return result;
+    };
+    await assert.rejects(nightly.publish(api, context, dir), /upload failed|Upload verification failed|Release assets changed/);
+    assert.equal(state.tag, null);
+    assert.equal(state.release.draft, true);
+    assert.equal(state.release.tag_name, 'nightly-staging');
+    assert.equal(state.tags['tags/nightly-staging'], sha);
+    assert.equal(await nightly.shouldBuild(api, context), true);
+    api.rest.repos.uploadReleaseAsset = upload;
+    await nightly.publish(api, context, dir);
+    assert.equal(state.calls.filter(call => call === 'create').length, 1);
+    assert.equal(state.tag, sha);
+    assert.equal(state.release.tag_name, 'nightly');
+    assert.deepEqual(state.tags, {});
+    assert.equal(await nightly.shouldBuild(api, context), false);
+  });
+}
+
+test('a legacy nightly draft without a tag is staged before uploading', async t => {
   const dir = images(t);
   const { state, api } = fixture();
   state.tag = null;
-  const upload = api.rest.repos.uploadReleaseAsset;
+  state.release = { id: 1, tag_name: 'nightly', prerelease: true, draft: true };
   api.rest.repos.uploadReleaseAsset = async () => { throw new Error('upload failed'); };
   await assert.rejects(nightly.publish(api, context, dir), /upload failed/);
   assert.equal(state.tag, null);
-  assert.equal(state.release.draft, true);
-  api.rest.repos.uploadReleaseAsset = upload;
-  await nightly.publish(api, context, dir);
-  assert.equal(state.calls.filter(call => call === 'create').length, 1);
-  assert.equal(state.tag, sha);
-  assert.equal(await nightly.shouldBuild(api, context), false);
+  assert.equal(state.release.tag_name, 'nightly-staging');
+  assert.equal(state.calls.includes('create'), false);
+  assert.equal(await nightly.shouldBuild(api, context), true);
 });
 
 test('stale, backwards, divergent and stable releases cannot be published', async t => {

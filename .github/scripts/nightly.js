@@ -6,6 +6,7 @@ const images = ['altruist-urban-esp32c3.bin', 'altruist-urban-esp32c6.bin'];
 const names = [...images, 'SHA256SUMS', 'manifest.json'];
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 const marker = '<!-- nightly-publication:';
+const stagingTag = 'nightly-staging';
 
 async function optional(fn) {
   try {
@@ -24,7 +25,8 @@ async function state(github, context) {
   let release = await optional(() => github.rest.repos.getReleaseByTag({ ...repo, tag: 'nightly' }));
   if (!release) {
     const releases = await github.paginate(github.rest.repos.listReleases, { ...repo, per_page: 100 });
-    release = releases.find(item => item.tag_name === 'nightly') || null;
+    release = releases.find(item => item.tag_name === 'nightly') ||
+      releases.find(item => item.tag_name === stagingTag && item.draft) || null;
   }
   return { master, tag, release };
 }
@@ -111,11 +113,12 @@ async function publish(github, context, directory) {
   if (release) {
     release = (await github.rest.repos.updateRelease({
       ...repo, release_id: release.id, draft: true, prerelease: true,
+      tag_name: current.tag ? release.tag_name : stagingTag,
       name: 'Nightly', body, target_commitish: 'master', make_latest: 'false',
     })).data;
   } else {
     release = (await github.rest.repos.createRelease({
-      ...repo, tag_name: 'nightly', target_commitish: context.sha,
+      ...repo, tag_name: stagingTag, target_commitish: context.sha,
       name: 'Nightly', body, draft: true, prerelease: true, make_latest: 'false',
     })).data;
   }
@@ -140,6 +143,13 @@ async function publish(github, context, directory) {
   if (!await eligible(github, context, current)) {
     throw new Error('Master changed during publication');
   }
+  const completion = Buffer.from(JSON.stringify({ sha: context.sha, digests })).toString('base64');
+  const finalBody = `${body}\n\n${marker}${completion} -->`;
+  if (!await isComplete(github, context, {
+    tag: context.sha, release: { ...release, body: finalBody, draft: false, prerelease: true },
+  })) {
+    throw new Error('Release assets changed before publication');
+  }
   if (current.tag !== context.sha) {
     if (current.tag) {
       await github.rest.git.updateRef({ ...repo, ref: 'tags/nightly', sha: context.sha, force: true });
@@ -151,17 +161,13 @@ async function publish(github, context, directory) {
   if (!await eligible(github, context, current) || current.tag !== context.sha) {
     throw new Error('Nightly tag or master changed before publication');
   }
-  const completion = Buffer.from(JSON.stringify({ sha: context.sha, digests })).toString('base64');
-  const finalBody = `${body}\n\n${marker}${completion} -->`;
-  if (!await isComplete(github, context, {
-    tag: current.tag, release: { ...release, body: finalBody, draft: false, prerelease: true },
-  })) {
-    throw new Error('Release assets changed before publication');
-  }
   await github.rest.repos.updateRelease({
-    ...repo, release_id: release.id, name: 'Nightly', body: finalBody,
+    ...repo, release_id: release.id, tag_name: 'nightly', name: 'Nightly', body: finalBody,
     draft: false, prerelease: true, target_commitish: 'master', make_latest: 'false',
   });
+  if (release.tag_name === stagingTag) {
+    await optional(() => github.rest.git.deleteRef({ ...repo, ref: `tags/${stagingTag}` }));
+  }
 }
 
 module.exports = { shouldBuild, publish, packageFiles, isComplete };
