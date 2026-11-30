@@ -21,7 +21,11 @@ async function state(github, context) {
   const master = (await github.rest.repos.getBranch({ ...repo, branch: 'master' })).data.commit.sha;
   const ref = await optional(() => github.rest.git.getRef({ ...repo, ref: 'tags/nightly' }));
   const tag = ref && (await github.rest.repos.getCommit({ ...repo, ref: 'tags/nightly' })).data.sha;
-  const release = await optional(() => github.rest.repos.getReleaseByTag({ ...repo, tag: 'nightly' }));
+  let release = await optional(() => github.rest.repos.getReleaseByTag({ ...repo, tag: 'nightly' }));
+  if (!release) {
+    const releases = await github.paginate(github.rest.repos.listReleases, { ...repo, per_page: 100 });
+    release = releases.find(item => item.tag_name === 'nightly') || null;
+  }
   return { master, tag, release };
 }
 

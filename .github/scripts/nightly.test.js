@@ -24,11 +24,11 @@ function fixture() {
       repos: {
         getBranch: async () => ({ data: { commit: { sha: state.master } } }),
         getCommit: async () => ({ data: { sha: state.tag } }),
-        getReleaseByTag: async () => state.release ? { data: { ...state.release } } : missing(),
+        getReleaseByTag: async () => state.release && !state.release.draft ? { data: { ...state.release } } : missing(),
+        listReleases: () => {},
         compareCommitsWithBasehead: async () => ({ data: { status: state.comparison } }),
         createRelease: async options => {
           state.calls.push('create');
-          state.tag ||= options.target_commitish;
           state.release = { id: 1, ...options };
           return { data: { ...state.release } };
         },
@@ -50,7 +50,9 @@ function fixture() {
         },
       },
     },
-    paginate: async () => [...state.assets],
+    paginate: async method => method === api.rest.repos.listReleases
+      ? state.release ? [{ ...state.release }] : []
+      : [...state.assets],
   };
   return { state, api };
 }
@@ -67,7 +69,7 @@ function images(t) {
 test('publication replaces assets, records hashes, and skips only complete releases', async t => {
   const dir = images(t);
   const { state, api } = fixture();
-  state.release = { id: 1, prerelease: true, draft: false, body: 'old' };
+  state.release = { id: 1, tag_name: 'nightly', prerelease: true, draft: false, body: 'old' };
   state.assets = [{ id: 100, name: 'stale.bin' }];
   assert.equal(await nightly.shouldBuild(api, context), true);
   await nightly.publish(api, context, dir);
@@ -110,6 +112,22 @@ test('failed upload leaves a draft and a retry replaces partial assets', async t
   assert.equal(await nightly.shouldBuild(api, context), false);
 });
 
+test('first publication creates a tag and resumes a draft without a tag', async t => {
+  const dir = images(t);
+  const { state, api } = fixture();
+  state.tag = null;
+  const upload = api.rest.repos.uploadReleaseAsset;
+  api.rest.repos.uploadReleaseAsset = async () => { throw new Error('upload failed'); };
+  await assert.rejects(nightly.publish(api, context, dir), /upload failed/);
+  assert.equal(state.tag, null);
+  assert.equal(state.release.draft, true);
+  api.rest.repos.uploadReleaseAsset = upload;
+  await nightly.publish(api, context, dir);
+  assert.equal(state.calls.filter(call => call === 'create').length, 1);
+  assert.equal(state.tag, sha);
+  assert.equal(await nightly.shouldBuild(api, context), false);
+});
+
 test('stale, backwards, divergent and stable releases cannot be published', async t => {
   const dir = images(t);
   const { state, api } = fixture();
@@ -123,7 +141,7 @@ test('stale, backwards, divergent and stable releases cannot be published', asyn
     await assert.rejects(nightly.publish(api, context, dir), /Refusing to move/);
   }
   state.comparison = 'ahead';
-  state.release = { id: 1, prerelease: false, draft: false };
+  state.release = { id: 1, tag_name: 'nightly', prerelease: false, draft: false };
   await assert.rejects(nightly.publish(api, context, dir), /stable release/);
   assert.deepEqual(state.calls, []);
 });
