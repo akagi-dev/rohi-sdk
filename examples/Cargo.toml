@@ -19,6 +19,11 @@ name = "example-scd4x"
 path = "./src/bin/scd4x.rs"
 
 [[bin]]
+name = "example-insight-scd4x"
+path = "./src/bin/insight-scd4x.rs"
+required-features = ["esp32c6"]
+
+[[bin]]
 name = "example-sds011"
 path = "./src/bin/sds011.rs"
 

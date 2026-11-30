@@ -18,4 +18,6 @@
 //! Robonomics Open Hardware development board collection: board support of ROHI devices.
 //! Device list available on <https://robonomics.network/devices/>.
 
+#[cfg(feature = "esp32c6")]
+pub mod altruist_insight;
 pub mod altruist_urban;
