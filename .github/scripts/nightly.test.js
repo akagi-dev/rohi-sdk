@@ -1,0 +1,152 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const nightly = require('./nightly');
+
+const sha = 'a'.repeat(40);
+const old = 'b'.repeat(40);
+const context = { sha, repo: { owner: 'owner', repo: 'repo' }, serverUrl: 'https://github.com', runId: 123 };
+const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+const missing = () => { const error = new Error('not found'); error.status = 404; throw error; };
+
+function fixture() {
+  const state = { master: sha, tag: old, release: null, assets: [], calls: [], comparison: 'ahead' };
+  const api = {
+    rest: {
+      git: {
+        getRef: async () => state.tag ? { data: {} } : missing(),
+        updateRef: async ({ sha }) => { state.calls.push('tag'); state.tag = sha; },
+        createRef: async ({ sha }) => { state.calls.push('tag'); state.tag = sha; },
+      },
+      repos: {
+        getBranch: async () => ({ data: { commit: { sha: state.master } } }),
+        getCommit: async () => ({ data: { sha: state.tag } }),
+        getReleaseByTag: async () => state.release ? { data: { ...state.release } } : missing(),
+        compareCommitsWithBasehead: async () => ({ data: { status: state.comparison } }),
+        createRelease: async options => {
+          state.calls.push('create');
+          state.tag ||= options.target_commitish;
+          state.release = { id: 1, ...options };
+          return { data: { ...state.release } };
+        },
+        updateRelease: async options => {
+          state.calls.push(options.draft ? 'draft' : 'publish');
+          Object.assign(state.release, options);
+          return { data: { ...state.release } };
+        },
+        listReleaseAssets: () => {},
+        deleteReleaseAsset: async ({ asset_id }) => {
+          state.calls.push('delete');
+          state.assets = state.assets.filter(a => a.id !== asset_id);
+        },
+        uploadReleaseAsset: async ({ name, data }) => {
+          state.calls.push(`upload:${name}`);
+          const asset = { id: state.calls.length, name, state: 'uploaded', digest: `sha256:${hash(data)}` };
+          state.assets.push(asset);
+          return { data: asset };
+        },
+      },
+    },
+    paginate: async () => [...state.assets],
+  };
+  return { state, api };
+}
+
+function images(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nightly-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const chip of ['esp32c3', 'esp32c6']) {
+    fs.writeFileSync(path.join(dir, `altruist-urban-${chip}.bin`), `image ${chip}`);
+  }
+  return dir;
+}
+
+test('publication replaces assets, records hashes, and skips only complete releases', async t => {
+  const dir = images(t);
+  const { state, api } = fixture();
+  state.release = { id: 1, prerelease: true, draft: false, body: 'old' };
+  state.assets = [{ id: 100, name: 'stale.bin' }];
+  assert.equal(await nightly.shouldBuild(api, context), true);
+  await nightly.publish(api, context, dir);
+  assert.equal(state.tag, sha);
+  assert.equal(state.release.draft, false);
+  assert.equal(state.release.prerelease, true);
+  assert.equal(state.release.make_latest, 'false');
+  assert.deepEqual(state.calls.slice(0, 2), ['draft', 'delete']);
+  assert.equal(state.calls.at(-1), 'publish');
+  assert.equal(state.assets.length, 4);
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
+  assert.equal(manifest.commit, sha);
+  assert.deepEqual(manifest.artifacts.map(a => a.target), ['esp32c3', 'esp32c6']);
+  for (const artifact of manifest.artifacts) {
+    const data = fs.readFileSync(path.join(dir, artifact.filename));
+    assert.equal(artifact.size, data.length);
+    assert.equal(artifact.sha256, hash(data));
+  }
+  assert.equal(await nightly.shouldBuild(api, context), false);
+  state.assets[0].digest = `sha256:${'0'.repeat(64)}`;
+  assert.equal(await nightly.shouldBuild(api, context), true);
+  state.release.draft = true;
+  assert.equal(await nightly.shouldBuild(api, context), true);
+});
+
+test('failed upload leaves a draft and a retry replaces partial assets', async t => {
+  const dir = images(t);
+  const { state, api } = fixture();
+  const upload = api.rest.repos.uploadReleaseAsset;
+  api.rest.repos.uploadReleaseAsset = async options => {
+    if (options.name === 'SHA256SUMS') throw new Error('upload failed');
+    return upload(options);
+  };
+  await assert.rejects(nightly.publish(api, context, dir), /upload failed/);
+  assert.equal(state.release.draft, true);
+  assert.equal(state.tag, old);
+  assert.equal(await nightly.shouldBuild(api, context), true);
+  api.rest.repos.uploadReleaseAsset = upload;
+  await nightly.publish(api, context, dir);
+  assert.equal(await nightly.shouldBuild(api, context), false);
+});
+
+test('stale, backwards, divergent and stable releases cannot be published', async t => {
+  const dir = images(t);
+  const { state, api } = fixture();
+  state.master = old;
+  assert.equal(await nightly.shouldBuild(api, context), false);
+  await nightly.publish(api, context, dir);
+  assert.deepEqual(state.calls, []);
+  state.master = sha;
+  for (const comparison of ['behind', 'diverged']) {
+    state.comparison = comparison;
+    await assert.rejects(nightly.publish(api, context, dir), /Refusing to move/);
+  }
+  state.comparison = 'ahead';
+  state.release = { id: 1, prerelease: false, draft: false };
+  await assert.rejects(nightly.publish(api, context, dir), /stable release/);
+  assert.deepEqual(state.calls, []);
+});
+
+test('master advancing during upload leaves the release as a retryable draft', async t => {
+  const dir = images(t);
+  const { state, api } = fixture();
+  const upload = api.rest.repos.uploadReleaseAsset;
+  api.rest.repos.uploadReleaseAsset = async options => {
+    const result = await upload(options);
+    if (options.name === 'manifest.json') state.master = old;
+    return result;
+  };
+  await assert.rejects(nightly.publish(api, context, dir), /Master changed during publication/);
+  assert.equal(state.release.draft, true);
+  assert.equal(state.tag, old);
+  assert.equal(state.calls.includes('publish'), false);
+});
+
+test('missing or empty images fail before changing the release', async t => {
+  const dir = images(t);
+  const { state, api } = fixture();
+  fs.writeFileSync(path.join(dir, 'altruist-urban-esp32c6.bin'), '');
+  await assert.rejects(nightly.publish(api, context, dir), /Empty firmware image/);
+  assert.deepEqual(state.calls, []);
+});

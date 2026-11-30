@@ -53,6 +53,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Run command
         run: cargo ${{ matrix.action.command }} ${{ matrix.action.args }}
+      - name: Test nightly publication
+        if: matrix.action.command == 'test'
+        run: node --test .github/scripts/nightly.test.js
 
   tests:
     name: Tests 
