@@ -33,6 +33,13 @@ The chip is selected by exactly one of the features `esp32c3` / `esp32c6`; witho
 `esp-hal` build script rejects the build. `cargo check-esp32c3`, `cargo check-esp32c6`, `cargo build-esp32c3` and
 `cargo build-esp32c6` are shortcuts for checking and building.
 
+The [Nightly pre-release](https://github.com/akagi-dev/rohi-sdk/releases/tag/nightly) contains unsigned development
+images for both chips, built from `master` at 03:00 UTC when the source has changed. These are not signed or OTA
+artifacts (OTA is tracked in [#29](https://github.com/akagi-dev/rohi-sdk/issues/29)). The manifest records the source
+commit, image sizes and SHA-256 digests; `sha256sum -c SHA256SUMS` verifies the downloads. Each merged image includes
+the bootloader and partition table and can be written at `0x0` with `espflash write-bin`. Check the chip and partition
+layout before flashing: writing an image may overwrite existing device data. No hardware verification is implied.
+
 The runner flashes the per-chip partition table (`partitions-esp32c3.csv` or `partitions-esp32c6.csv`), which reserves the `rohi-cfg` region used by the
 [configuration store](https://docs.rs/rohi-config) and the `rohi-log` region of the persistent log (`rohi-logging`): 128 KiB at `0x20000` on the 4 MB ESP32-C3, right after `rohi-cfg` and before the
 `factory` application, and 1 MiB at `0x700000` on the 8 MB ESP32-C6, where it is the **last partition of the flash**. Run the command from the repository root.
