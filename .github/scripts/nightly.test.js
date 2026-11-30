@@ -77,6 +77,7 @@ test('publication replaces assets, records hashes, and skips only complete relea
   assert.equal(state.release.draft, false);
   assert.equal(state.release.prerelease, true);
   assert.equal(state.release.make_latest, 'false');
+  assert.equal(state.release.target_commitish, 'master');
   assert.deepEqual(state.calls.slice(0, 2), ['draft', 'delete']);
   assert.equal(state.calls.at(-1), 'publish');
   assert.equal(state.assets.length, 4);

@@ -111,7 +111,7 @@ async function publish(github, context, directory) {
   if (release) {
     release = (await github.rest.repos.updateRelease({
       ...repo, release_id: release.id, draft: true, prerelease: true,
-      name: 'Nightly', body, make_latest: 'false',
+      name: 'Nightly', body, target_commitish: 'master', make_latest: 'false',
     })).data;
   } else {
     release = (await github.rest.repos.createRelease({
@@ -160,7 +160,7 @@ async function publish(github, context, directory) {
   }
   await github.rest.repos.updateRelease({
     ...repo, release_id: release.id, name: 'Nightly', body: finalBody,
-    draft: false, prerelease: true, make_latest: 'false',
+    draft: false, prerelease: true, target_commitish: 'master', make_latest: 'false',
   });
 }
 
