@@ -376,6 +376,12 @@ title = "Insight local build commands, BLE access and hardware checklist"
 reference = "docs/getting-started/build-and-test.md"
 
 [[evidence]]
+id = "test-fw-insight"
+kind = "test"
+title = "Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests"
+reference = "firmwares/altruist-insight/src"
+
+[[evidence]]
 id = "test-bmx280"
 kind = "test"
 title = "bmx280 tests"
@@ -1114,7 +1120,7 @@ limitations = [
   "Uses the schematic-backed Insight I²C bus and shared SCD4x driver. No sensor acquisition or error-recovery run on physical Insight hardware is recorded.",
   "Local ESP32-C6 check/build commands are documented; there is no dedicated Insight CI build yet.",
 ]
-evidence = ["src-scd4x", "test-scd4x", "up-insight-scd4x", "src-board-insight", "src-fw-insight", "doc-fw-insight"]
+evidence = ["src-scd4x", "test-scd4x", "up-insight-scd4x", "src-board-insight", "src-fw-insight", "doc-fw-insight", "test-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"
@@ -1140,12 +1146,12 @@ capability = "config-store"
 board_part = "not-applicable"
 implementation = "implemented"
 integration = "integrated"
-host_tests = "none"
+host_tests = "passing"
 simulation = "none"
 target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = ["Only the configuration sections composed by Insight are exposed; flash persistence has not been verified on a board."]
-evidence = ["src-fw-insight", "src-config-esp"]
+evidence = ["src-fw-insight", "src-config-esp", "test-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"
@@ -1154,12 +1160,12 @@ capability = "logging"
 board_part = "not-applicable"
 implementation = "partial"
 integration = "integrated"
-host_tests = "none"
+host_tests = "passing"
 simulation = "none"
 target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = ["RAM diagnostics only; no persistent flash log archive or MicroSD. Logs are lost on reboot."]
-evidence = ["src-fw-insight", "doc-fw-insight"]
+evidence = ["src-fw-insight", "doc-fw-insight", "test-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"
@@ -1168,12 +1174,12 @@ capability = "system"
 board_part = "not-applicable"
 implementation = "implemented"
 integration = "integrated"
-host_tests = "none"
+host_tests = "passing"
 simulation = "none"
 target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = ["System information and actions are exposed over open BLE; reboot and reset behavior require on-device verification."]
-evidence = ["src-fw-insight", "doc-fw-insight"]
+evidence = ["src-fw-insight", "doc-fw-insight", "test-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"
