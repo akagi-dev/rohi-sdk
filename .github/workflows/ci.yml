@@ -56,6 +56,9 @@ jobs:
       - name: Test nightly publication
         if: matrix.action.command == 'test'
         run: node --test .github/scripts/nightly.test.js
+      - name: Test Insight memory reporting
+        if: matrix.action.command == 'test'
+        run: python3 -m unittest discover -s scripts -p test_measure_insight.py
 
   tests:
     name: Tests 
@@ -138,15 +141,20 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          target: riscv32imc-unknown-none-elf
+          target: ${{ matrix.target }}
           toolchain: 1.99.1
           components: rust-src, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
         with:
-          key: esp32c3
+          key: ${{ matrix.chip }}
       - name: Check
-        run: cargo check-esp32c3
+        run: cargo check-${{ matrix.chip }}
+      - name: Check Insight
+        if: matrix.chip == 'esp32c6'
+        run: |
+          cargo check-insight
+          cargo clippy -p altruist-insight --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf -- -D warnings
       - name: Check examples
         run: cargo check -p rohi-examples --no-default-features --features ${{ matrix.chip }} --target ${{ matrix.target }} 
       - name: Check the Meshtastic UART backend
@@ -160,12 +168,32 @@ jobs:
         run: cargo clippy -p rohi-examples --no-default-features --features ${{ matrix.chip }} --target ${{ matrix.target }} -- -D warnings
       - name: Build
         run: cargo build-${{ matrix.chip }}
+      - name: Build Insight
+        if: matrix.chip == 'esp32c6'
+        run: |
+          mkdir -p insight-memory
+          cargo clean -p altruist-insight --target "${{ matrix.target }}" --profile firmware
+          RUSTFLAGS="-C force-frame-pointers -C link-arg=-Map=$GITHUB_WORKSPACE/insight-memory/insight.map" cargo build-insight
       - name: Install espflash
         uses: taiki-e/install-action@v2
         with:
           tool: espflash
       - name: The image fits the factory partition
         run: scripts/image-fits.sh ${{ matrix.chip }}
+      - name: Report Insight memory
+        if: matrix.chip == 'esp32c6'
+        run: |
+          scripts/measure.sh insight --map insight-memory/insight.map --out insight-memory
+          test -s insight-memory/memory-report.json
+          test -s insight-memory/memory-report.md
+          cat insight-memory/memory-report.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload Insight memory report
+        if: always() && matrix.chip == 'esp32c6'
+        uses: actions/upload-artifact@v4
+        with:
+          name: insight-memory
+          path: insight-memory/
+          if-no-files-found: error
 
   memory-check:
     name: Memory (${{ matrix.chip }})

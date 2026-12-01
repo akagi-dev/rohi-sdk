@@ -2,6 +2,8 @@
 # Flash and RAM section sizes of one Altruist Urban firmware variant, see docs/validation/compact-firmware-report.md.
 #
 #   scripts/measure.sh <esp32c3|esp32c6> [extra altruist-urban features, comma separated, e.g. lz4]
+#   scripts/measure.sh insight --map <linker-map> --out <directory> [options]
+# Run `scripts/measure.sh insight --help` for Insight report options.
 #
 # Builds with the same target, profile and flags as `cargo build-<chip>` and prints one TSV line per section group:
 #   <chip> <features> <metric> <bytes>
@@ -9,6 +11,11 @@
 # .data + .bss. Run from the repository root, with `cargo` and GNU `size` on PATH. For task pools, frames and the main
 # stack use scripts/memcheck.sh.
 set -euo pipefail
+
+if [[ ${1:-} == insight ]]; then
+    shift
+    exec python3 "$(dirname "${BASH_SOURCE[0]}")/measure-insight.py" "$@"
+fi
 
 chip="${1:?chip}"
 extra="${2:-}"
