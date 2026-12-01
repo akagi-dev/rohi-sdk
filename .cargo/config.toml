@@ -28,3 +28,15 @@ build-esp32c6 = "build --release -p altruist-urban --no-default-features --featu
 
 flash-esp32c3 = "run --profile firmware -p altruist-urban --bin altruist-urban-firmware --features esp32c3 --target riscv32imc-unknown-none-elf"
 flash-esp32c6 = "run --profile firmware -p altruist-urban --bin altruist-urban-firmware --features esp32c6 --target riscv32imac-unknown-none-elf"
+
+# Headless Altruist Insight (ESP32-C6). Override the Urban target runner so
+# flashing always selects Insight's own partition table.
+check-insight = "check -p altruist-insight --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf"
+build-insight = "build --profile firmware -p altruist-insight --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf"
+flash-insight = [
+  "run",
+  "--config", 'target.riscv32imac-unknown-none-elf.runner="espflash flash --monitor --flash-size 8mb --partition-table firmwares/altruist-insight/partitions.csv"',
+  "--profile", "firmware", "-p", "altruist-insight",
+  "--bin", "altruist-insight-firmware", "--no-default-features",
+  "--features", "esp32c6", "--target", "riscv32imac-unknown-none-elf",
+]

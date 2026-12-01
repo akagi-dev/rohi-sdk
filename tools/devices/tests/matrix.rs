@@ -147,7 +147,7 @@ fn support_claim_must_match_entries() {
                 .iter_mut()
                 .find(|h| h.id == "altruist-insight-esp32c6")
                 .unwrap();
-            h.rohi_support = RohiSupport::Supported;
+            h.rohi_support = RohiSupport::NotIntegrated;
         },
         "contradicts",
     );

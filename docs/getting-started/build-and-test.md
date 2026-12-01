@@ -26,6 +26,106 @@ cargo build-esp32c3        # release build
 cargo build-esp32c6
 ```
 
+## Altruist Insight: headless ESP32-C6
+
+The independent `altruist-insight` package reads the onboard SCD41 and serves ROHI Control over BLE. It does not
+start Wi-Fi, an IP stack, TCP/HTTP services, NTP or telemetry uploads. Shared networking crates in its dependency
+graph provide the BLE abstraction, not a running Wi-Fi/IP data plane. No network identity provisioning is needed
+for sensing or BLE diagnostics. BME680, MicroSD, the display, LEDs and buttons are not initialized.
+
+Run from the repository root:
+
+```bash
+cargo test -p altruist-insight
+cargo check-insight
+cargo build-insight
+cargo clippy -p altruist-insight --features esp32c6 --target riscv32imac-unknown-none-elf -- -D warnings
+cargo flash-insight
+```
+
+These are also the local ESP32-C6 validation commands; the existing Urban aliases still target Urban.
+`flash-insight` selects the Insight binary and its own partition table, overriding the shared C6 target runner.
+Do not flash Insight using a bare `cargo run --target …`: the default C6 runner selects Urban's partition table.
+
+### Board and flash layout
+
+The firmware uses the Insight HAL, not Urban GPIO assignments. The pinned
+[Insight schematic](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/Schematics/SCH_Schematic%20Altruist_Insight.pdf)
+identifies an ESP32-C6-WROOM-1-N8 module and maps SDA to GPIO19 and SCL to GPIO18; the HAL owns this mapping.
+The pinned [Insight specification](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/README.md)
+also specifies 8 MB flash for this module. Confirm the module marking and detected flash capacity on the actual board before flashing.
+
+Insight's `partitions.csv` reserves a 16 KiB `rohi-cfg` region at `0x10000` for the shared A/B configuration
+store and places the factory application at `0x20000`, ending at `0x800000`. There is no Urban `rohi-log` partition:
+diagnostic storage is RAM-only. Do not use this layout on a smaller-flash variant. Flashing over another firmware
+can replace its application and partition layout; back up anything needed first.
+
+### Discover and connect
+
+Build/install the `rohi` client from the same revision, enable Bluetooth on the computer and power the board:
+
+```bash
+rohi scan
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status sensors
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status scd41
+rohi -D ble://ALTRUIST-INSIGHT-XXXX config
+rohi -D ble://ALTRUIST-INSIGHT-XXXX action
+rohi -D ble://ALTRUIST-INSIGHT-XXXX logs
+```
+
+Replace `XXXX` with the MAC-derived suffix shown by the scan. One central can connect at a time; disconnect other
+clients when troubleshooting. The transport uses the existing ROHI GATT service and client framing, not a text
+terminal over a generic Bluetooth serial service.
+
+| Available service or operation | Use |
+|--------------------------------|-----|
+| Device summary | Firmware/platform identity, uptime and service health |
+| `sensors` | Latest SCD41 CO₂ (ppm), temperature (°C) and relative humidity (%), health and fault reporting |
+| `scd41` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
+| `logging` | RAM diagnostic tail, download and clear actions; records do not survive reboot |
+| `logging` configuration | Existing logging settings, persisted in `rohi-cfg`; changes apply without a network identity |
+| `system` | System information and reset/crash diagnostics; `rohi … system reboot` and `rohi … system factory_reset` |
+
+Use the discovered section/action help before changing settings. Internal logging means **RAM** on this firmware;
+selecting SD does not enable the board's MicroSD hardware. The log has monotonic timestamps, not synchronized UTC.
+Factory reset formats only configuration, not application flash; it does not provision an identity.
+
+Sensor startup and transactions use the shared SCD4x driver and bounded retry/timeout behavior. Readings are absent
+until available; faults are reported rather than stopping BLE or the whole runtime. Configuration storage failures
+also leave basic sensing and BLE diagnostics available.
+
+### BLE security and deployment limits
+
+**This endpoint is open.** The current ESP BLE backend uses TrouBLE without its security feature; it implements
+no pairing, bonding, link encryption or authentication. ROHI BLE framing adds no cryptography. The firmware does
+not add a new security protocol and does not claim that a discovered device or connected central is authenticated.
+
+Anyone in radio range can connect, read diagnostics, change exposed configuration, clear logs, reboot or factory-reset
+the device. A provisioned network identity would not secure this link. This behavior permits diagnostics before
+provisioning, but is suitable only for a trusted, supervised MVP/bench environment with no sensitive data. It is
+**not suitable for unattended or adversarial deployment**. Deployment owners must accept this limitation explicitly;
+real-world suitability and provisioning behavior remain unverified.
+
+The security follow-up belongs in the shared BLE transport: supported pairing/bonding and authenticated encryption,
+accurate link-security reporting to Control, an access/provisioning policy and on-device security tests. Do not
+treat an advertised name, a MAC address or proximity as authentication.
+
+### Hardware verification still required
+
+No physical Insight verification is claimed by this change. Before deployment, record the board revision and
+firmware commit, then check:
+
+- USB serial boot/reset diagnostics and the detected flash capacity.
+- Advertising, connection, MTU/framing, disconnect and reconnect using `rohi`, before identity provisioning.
+- SCD41 discovery, periodic changes in readings and sensor state through Control.
+- Sensor absence/read errors/timeouts without loss of BLE diagnostics, and recovery after the sensor returns.
+- Configuration persistence, RAM log tail/download/clear, system information, reboot and factory reset.
+- No Wi-Fi association or IP services; verify the open BLE access behavior, including unpaired access to mutations.
+
+Record results in the [support matrix](../support/overview.md) only with hardware evidence. Compilation and host
+tests do not satisfy the on-device acceptance criteria.
+
 ## Flash and run
 
 Connect the board via USB:

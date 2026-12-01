@@ -1,0 +1,49 @@
+[package]
+name = "altruist-insight"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "BLE-only Altruist Insight firmware."
+
+[[bin]]
+name = "altruist-insight-firmware"
+path = "src/bin/firmware.rs"
+required-features = ["esp32c6"]
+
+[dependencies]
+rohi-sdk = { workspace = true, features = [
+  "config", "service", "sensors", "hal", "time", "logging", "system",
+  "control", "ble", "embassy-time",
+] }
+embassy-executor.workspace = true
+embassy-time.workspace = true
+embassy-sync.workspace = true
+embassy-futures.workspace = true
+static_cell.workspace = true
+log.workspace = true
+esp-hal = { workspace = true, optional = true }
+esp-println = { workspace = true, optional = true }
+esp-bootloader-esp-idf = { workspace = true, optional = true }
+esp-rtos = { workspace = true, optional = true }
+embassy-embedded-hal = { workspace = true, optional = true }
+
+[features]
+default = []
+esp32c6 = [
+  "rohi-sdk/esp32c6",
+  "rohi-sdk/heap-stats",
+  "dep:esp-hal", "esp-hal/esp32c6",
+  "dep:esp-println", "esp-println/esp32c6", "esp-println/jtag-serial",
+  "dep:esp-bootloader-esp-idf", "esp-bootloader-esp-idf/esp32c6",
+  "dep:esp-rtos", "esp-rtos/esp32c6",
+  "dep:embassy-embedded-hal",
+]
+
+[dev-dependencies]
+critical-section = { workspace = true, features = ["std"] }
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+embassy-time = { workspace = true, features = ["std"] }

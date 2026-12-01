@@ -5,7 +5,8 @@ This section is for people who operate ROHI devices. If you write firmware, star
 ## 1. Check that your device is supported
 
 Look up the board in the [support matrix](../support/matrix.md). It says which firmware targets the board and what has
-been verified on hardware. Today that is the Altruist Urban; the Altruist Insight is not supported by ROHI.
+been verified on hardware. The Altruist Urban and headless Altruist Insight have firmware targets; Insight's SCD41
+and BLE integration are not yet verified on hardware. See [Insight instructions and security limits](../getting-started/build-and-test.md#altruist-insight-headless-esp32-c6).
 
 ## 2. Get a firmware onto the device
 
