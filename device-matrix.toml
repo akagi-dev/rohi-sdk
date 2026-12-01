@@ -199,7 +199,7 @@ id = "uc-insight"
 title = "Run ROHI on Altruist Insight"
 verdict = "partial"
 summary = "The headless altruist-insight firmware integrates SCD41 sensing, open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are absent; hardware operation remains unverified."
-capabilities = ["scd4x", "ble-control", "display"]
+capabilities = ["scd4x", "ble-control", "wifi-ip", "time-ntp", "display"]
 missing = [
   "Display driver",
   "Hardware verification",
