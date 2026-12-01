@@ -433,3 +433,62 @@ so the reply is not kept across that wait. The poll frames of `registry::invoke_
 `memcheck-budgets.toml`) and the ESP32-C6 frame limit went from 8 500 B to 9 700 B for `read_result_page`. The stack
 high-water mark was **not** measured on hardware, and neither were the BLE round trips of a three-page scan (the number of
 pages follows from 16 networks, 6 records per page); both need hardware data.
+
+## Altruist Insight memory report
+
+The report measures the **linked** ESP32-C6 Insight firmware, not the Urban firmware and not a host build. It does
+not build the image or generate a map. From the repository root, with the ESP toolchain, Python 3, GNU `size` and `nm`,
+`espflash`, `rustc` and `git` on `PATH`:
+
+```bash
+mkdir -p target/insight-memory
+map="$PWD/target/insight-memory/insight.map"
+RUSTFLAGS="-C force-frame-pointers -C link-arg=-Map=$map" cargo build-insight
+scripts/measure.sh insight --map "$map" --out target/insight-memory/report
+```
+
+The map path must be absolute, and the map must be produced by the same link as the ELF. If Cargo considers a prior
+build fresh, ensure a fresh link produces the requested map (CI can use `cargo clean -p altruist-insight --target
+riscv32imac-unknown-none-elf --profile firmware` first). `--elf PATH` selects a non-default linked ELF. The
+default ELF is `target/riscv32imac-unknown-none-elf/firmware/altruist-insight-firmware`, respecting `CARGO_TARGET_DIR`. The script records the
+standard alias's chip, target, profile, features (`esp32c6`) and flags (`-C force-frame-pointers`); use `--features`
+and `--flags` to identify a different build. The caller is responsible for matching this metadata and the map to the
+ELF. SHA-256 hashes identify both inputs; they do not prove the files belong together.
+
+The output directory contains deterministic `memory-report.md` and `memory-report.json`, copies `firmware.elf` and
+`firmware.map`, `sections.txt` from `size -A`, and `app.bin` generated using `espflash save-image`. For image generation,
+`factory-partition.csv` contains only the factory app entry with its Insight offset and capacity: some espflash versions
+reject Insight's custom configuration data subtype. In particular, espflash 4.7.0 panicked in
+`esp-idf-part-0.6.0/src/partition/mod.rs` with `called Option::unwrap() on a None value` when given the original
+CSV. The original CSV is retained as `partitions.csv`. The script checks explicit partition ranges for factory overlap
+and 8 MiB bounds, but the factory-only table does not validate the whole layout and must not be used for flashing.
+The image size is the
+binary's length, not an estimate from ELF sections or the total flash
+footprint: bootloader, partition table and configuration partition are separate reserved areas. Factory app capacity is
+read from `firmwares/altruist-insight/partitions.csv`; an empty or oversized image is an error. ELF sections include their
+addresses and sizes; `.data*`, `.bss*` and `.noinit*` are summed as static RAM. Static heap or stack allocations in
+those sections are included; other stacks and RAM code may not be. It is not the full runtime usage. Dummy and debug
+sections are not added to it. The main stack's linker-bounded span (not a measured peak or necessarily a fixed
+reservation) and the linked wireless heap symbol are reported when identifiable; the latter is already included in
+static RAM. A linker `dram_seg` region is
+reported only if unambiguously present in the map's GNU ld Memory Configuration; otherwise its capacity is unknown.
+This linker region is not necessarily all physical RAM. Heap usage, free RAM, and stack high-water are not measured
+by this tool, and remaining RAM region capacity is unavailable. No device or hardware result is implied.
+
+To compare compatible builds:
+
+```bash
+scripts/measure.sh insight --map "$map" --out target/insight-memory/report \
+  --baseline path/to/baseline/memory-report.json --max-growth-bytes 1024 --max-growth-percent 5
+```
+
+Limits are optional, nonnegative, and apply independently to every metric. Exceeding **either** specified limit
+fails the command after writing the reports (exit 1). Negative deltas do not fail; a positive delta from a zero
+baseline exceeds any finite percentage limit. Incompatible build metadata or malformed inputs fail with exit 2.
+Comparison without limits is informational (a warning is left to the caller); limits enable failure. The first
+successful default-branch report can be selected as the baseline and retained separately; CI must not compare until
+a baseline has been selected. The tool does not automatically select one. Rust compiler, espflash, size, build
+metadata and partition table identity must match. Keep the baseline outside the current output directory when
+comparing. These example limits are not project budgets or measured results.
+
+Run the focused tool tests with `python3 -m unittest discover -s scripts -p 'test_measure_insight.py'`.
