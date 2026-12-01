@@ -34,7 +34,7 @@ revision = "ESP32-C6 (airalab/hardware, Altruist/Insight)"
 chip = "esp32c6"
 rohi_support = "supported"
 firmware = ["rohi-altruist-insight", "altruist-firmware"]
-summary = "Indoor station with an SCD41 CO2 sensor. ROHI provides headless SCD41 sensing and open BLE Control without Wi-Fi/IP; display support is not implemented. Board mapping, sensing and BLE are not verified on hardware."
+summary = "Indoor station with an SCD41 CO2 sensor. ROHI provides headless sensing, open BLE Control, Wi-Fi/IP and NTP; display support is not implemented. Hardware operation is not verified."
 upstream = ["up-insight"]
 
 # --- Firmware -------------------------------------------------------------------------------------------------
@@ -53,7 +53,7 @@ name = "ROHI altruist-insight"
 owner = "rohi"
 location = "firmwares/altruist-insight"
 chips = ["esp32c6"]
-summary = "Headless ESP32-C6 firmware: SCD41 sensing, configuration, RAM diagnostics and system actions over open BLE Control; no Wi-Fi/IP runtime."
+summary = "Headless ESP32-C6 firmware: SCD41 sensing, open BLE Control, Wi-Fi/IP, NTP, identity and RAM diagnostics; no telemetry uplink."
 
 [[firmware]]
 id = "altruist-firmware"
@@ -198,7 +198,7 @@ missing = [
 id = "uc-insight"
 title = "Run ROHI on Altruist Insight"
 verdict = "partial"
-summary = "The headless altruist-insight firmware integrates SCD41 sensing and open BLE Control without Wi-Fi/IP. Display support is absent, and sensing, BLE advertising and actions are not verified on hardware."
+summary = "The headless altruist-insight firmware integrates SCD41 sensing, open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are absent; hardware operation remains unverified."
 capabilities = ["scd4x", "ble-control", "display"]
 missing = [
   "Display driver",
@@ -1134,7 +1134,7 @@ simulation = "none"
 target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = [
-  "Open BLE: no pairing, bonding, encryption or authentication. Nearby centrals can read diagnostics, change exposed settings and invoke system actions.",
+  "Open BLE: no pairing, bonding, encryption or authentication. Nearby centrals can change settings and provision identity; passive listeners can capture Wi-Fi and identity secrets.",
   "Advertising, reconnects and Control actions require physical Insight verification; suitable only for a trusted, supervised MVP environment.",
 ]
 evidence = ["src-fw-insight", "doc-fw-insight", "up-insight"]
@@ -1152,6 +1152,48 @@ target_build = "not-built"
 hardware_verification = "not-verified"
 limitations = ["Only the configuration sections composed by Insight are exposed; flash persistence has not been verified on a board."]
 evidence = ["src-fw-insight", "src-config-esp", "test-fw-insight"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "wifi-ip"
+board_part = "not-applicable"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "passing"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = ["Wi-Fi association, reconnect, BLE coexistence and shared radio heap have not been verified on Insight hardware."]
+evidence = ["src-fw-insight", "doc-fw-insight", "test-fw-insight"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "time-ntp"
+board_part = "not-applicable"
+implementation = "partial"
+integration = "integrated"
+host_tests = "passing"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = ["Uses fixed default public NTP servers; server configuration and hardware synchronization are not verified."]
+evidence = ["src-fw-insight", "doc-fw-insight", "test-fw-insight"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "identity"
+board_part = "not-applicable"
+implementation = "partial"
+integration = "integrated"
+host_tests = "passing"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = ["Provisioning uses open BLE and exposes the secret; no telemetry signer or uplink consumes the identity.", "Successful erase rewrites both configuration slots, but interrupted erase can leave a recoverable identity and no physical secret destruction is guaranteed."]
+evidence = ["src-fw-insight", "doc-fw-insight", "test-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"

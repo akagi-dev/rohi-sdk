@@ -17,11 +17,14 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 use core::fmt::Debug;
+use embassy_time::Delay;
 use rohi_sdk::config::ConfigStorage;
 use rohi_sdk::control::{Device, DeviceInfo};
 use rohi_sdk::crash::Report;
+use rohi_sdk::identity::IdentityService;
+use rohi_sdk::net::{BleProbe, WirelessService};
 use rohi_sdk::sensors::SensorsService;
-use rohi_sdk::service::{FactoryReset, Statuses};
+use rohi_sdk::service::{FactoryReset, Startup, Statuses};
 use rohi_sdk::system::{SystemError, SystemPlatform, SystemService};
 use rohi_sdk::time::{Clock, EmbassyClock};
 use static_cell::StaticCell;
@@ -38,6 +41,8 @@ pub struct Platform<S: ConfigStorage + 'static> {
     /// Returns reset and retained panic diagnostics, if available.
     pub boot_report: fn() -> Option<Report>,
 }
+
+type Wireless<B> = Startup<WirelessService<'static, RawMutex, Delay, EmbassyClock, (), B>>;
 
 impl<S: ConfigStorage + 'static> SystemPlatform for Platform<S>
 where
@@ -61,44 +66,62 @@ where
 }
 
 /// One instance of every service, shared by the action and status registries.
-pub struct Services<S: ConfigStorage + 'static> {
+pub struct Services<S: ConfigStorage + 'static, B: BleProbe + 'static> {
     sensors: SensorsService<'static, RawMutex>,
     scd41: crate::sensor::Scd41Service<'static>,
     logging: logging::Service,
+    identity: IdentityService<&'static Configuration<S>>,
+    wireless: Wireless<B>,
+    time: Startup<crate::time::TimeStatus>,
     system: SystemService<Platform<S>>,
 }
 
 /// The status services; constructing `Statuses` checks schema capacity.
-pub type StatusServices<S> = (
+pub type StatusServices<S, B> = (
     &'static SensorsService<'static, RawMutex>,
     &'static crate::sensor::Scd41Service<'static>,
     &'static logging::Service,
+    &'static IdentityService<&'static Configuration<S>>,
+    &'static Wireless<B>,
+    &'static Startup<crate::time::TimeStatus>,
     &'static SystemService<Platform<S>>,
 );
-/// Logging diagnostics and the system reboot/factory-reset actions.
-pub type Actions<S> = (
+/// Wireless, identity, logging and system actions.
+pub type Actions<S, B> = (
     &'static logging::Service,
+    &'static IdentityService<&'static Configuration<S>>,
+    &'static Wireless<B>,
     &'static SystemService<Platform<S>>,
 );
-/// The portable control backend, without identity or network services.
-pub type InsightDevice<S> = Device<Registry<S>, Statuses<RawMutex, StatusServices<S>>, Actions<S>>;
+/// The portable control backend.
+pub type InsightDevice<S, B> =
+    Device<Registry<S>, Statuses<RawMutex, StatusServices<S, B>>, Actions<S, B>>;
 
 /// Composes the standard services over runtime handles.
 ///
 /// `slot` is initialized once per boot. Sensing and all control
 /// services are usable without an identity, IP address or synchronized time.
-pub fn device<S: ConfigStorage + 'static>(
-    slot: &'static StaticCell<Services<S>>,
+pub fn device<S: ConfigStorage + 'static, B: BleProbe + 'static>(
+    slot: &'static StaticCell<Services<S, B>>,
     platform: Platform<S>,
-) -> InsightDevice<S>
+    ble: B,
+    network_failed: bool,
+    time_failed: bool,
+) -> InsightDevice<S, B>
 where
     S::Error: Debug,
 {
     let owner = platform.config;
-    let services: &'static Services<S> = slot.init(Services {
+    let services: &'static Services<S, B> = slot.init(Services {
         sensors: SensorsService(runtime::measurements()),
         scd41: crate::sensor::Scd41Service(runtime::measurements()),
         logging: logging::LOGGING.service(),
+        identity: IdentityService(owner),
+        wireless: Startup::new(
+            WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, (), ble),
+            network_failed,
+        ),
+        time: Startup::new(crate::time::TimeStatus, time_failed),
         system: SystemService(platform),
     });
     Device::new(
@@ -113,9 +136,17 @@ where
             &services.sensors,
             &services.scd41,
             &services.logging,
+            &services.identity,
+            &services.wireless,
+            &services.time,
             &services.system,
         )),
-        (&services.logging, &services.system),
+        (
+            &services.logging,
+            &services.identity,
+            &services.wireless,
+            &services.system,
+        ),
     )
 }
 
@@ -131,13 +162,22 @@ mod tests {
     use embassy_futures::block_on;
     use rohi_sdk::config::MemoryStorage;
     use rohi_sdk::control::ControlBackend;
-    use rohi_sdk::service::{ActionRegistry, ConfigRegistry, StatusRegistry, service_id};
+    use rohi_sdk::service::{
+        ActionRegistry, ConfigRegistry, ServiceHealth, Status, StatusRegistry, service_id,
+    };
     use std::boxed::Box;
 
     static REBOOTS: AtomicU32 = AtomicU32::new(0);
 
+    struct Ble;
+    impl BleProbe for Ble {
+        fn state(&self) -> rohi_sdk::net::BleState {
+            rohi_sdk::net::BleState::Advertising
+        }
+    }
+
     #[test]
-    fn composition_has_only_local_services_and_needs_no_identity() {
+    fn composition_has_identity_but_sensing_needs_no_provisioning() {
         let owner = Box::leak(Box::new(Configuration::open(
             Some(MemoryStorage::<16384>::new()),
             |_| {},
@@ -152,22 +192,75 @@ mod tests {
                 },
                 boot_report: || None,
             },
+            Ble,
+            false,
+            false,
         );
         assert_eq!(device.device_info().firmware, "altruist-insight");
-        assert_eq!(device.config().section_count(), 1);
+        assert_eq!(device.config().section_count(), 2);
         let statuses = device.statuses();
-        assert_eq!(statuses.service_count(), 4);
-        for name in ["sensors", "scd41", "logging", "system"] {
+        assert_eq!(statuses.service_count(), 7);
+        for name in [
+            "sensors", "scd41", "logging", "identity", "wireless", "time", "system",
+        ] {
             assert!(statuses.contains(service_id(name)));
             assert!(statuses.schema(service_id(name)).is_some());
         }
-        for name in ["identity", "wireless", "time", "connectivity", "telemetry"] {
+        for name in ["connectivity", "telemetry"] {
             assert!(!statuses.contains(service_id(name)));
         }
-        assert_eq!(device.actions().service_count(), 2);
+        assert_eq!(device.actions().service_count(), 4);
         block_on(device.actions().invoke(service_id("system"), 1, &[])).unwrap();
         assert_eq!(REBOOTS.load(Ordering::SeqCst), 1);
         block_on(device.actions().invoke(service_id("system"), 2, &[])).unwrap();
         assert_eq!(REBOOTS.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn failed_network_and_ntp_start_are_reported() {
+        let owner = Box::leak(Box::new(Configuration::<MemoryStorage<16384>>::open(
+            None,
+            |_| {},
+        )));
+        let services = Box::leak(Box::new(Services {
+            sensors: SensorsService(runtime::measurements()),
+            scd41: crate::sensor::Scd41Service(runtime::measurements()),
+            logging: logging::LOGGING.service(),
+            identity: IdentityService(&*owner),
+            wireless: Startup::new(
+                WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, (), Ble),
+                true,
+            ),
+            time: Startup::new(crate::time::TimeStatus, true),
+            system: SystemService(Platform {
+                config: owner,
+                reboot: || {},
+                boot_report: || None,
+            }),
+        }));
+        assert_eq!(
+            block_on(services.wireless.summary()).health,
+            ServiceHealth::Error
+        );
+        assert_eq!(
+            block_on(services.time.summary()).health,
+            ServiceHealth::Error
+        );
+    }
+
+    #[test]
+    fn access_policy_preserves_transport_secret_rules() {
+        use rohi_sdk::control::{
+            AccessPolicy, AuthorizationPolicy, ControlAccess, LinkSecurity, Transport,
+        };
+        let access = ControlAccess::new(|_| false);
+        let policy = AccessPolicy::new(&access);
+        assert!(policy.protects_secrets(&LinkSecurity::new(Transport::Ble)));
+        assert!(!policy.protects_secrets(&LinkSecurity::new(Transport::Tcp)));
+        assert!(policy.protects_secrets(&LinkSecurity {
+            encrypted: true,
+            authenticated: true,
+            ..LinkSecurity::new(Transport::Tcp)
+        }));
     }
 }

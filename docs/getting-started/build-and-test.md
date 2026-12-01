@@ -28,10 +28,11 @@ cargo build-esp32c6
 
 ## Altruist Insight: headless ESP32-C6
 
-The independent `altruist-insight` package reads the onboard SCD41 and serves ROHI Control over BLE. It does not
-start Wi-Fi, an IP stack, TCP/HTTP services, NTP or telemetry uploads. Shared networking crates in its dependency
-graph provide the BLE abstraction, not a running Wi-Fi/IP data plane. No network identity provisioning is needed
-for sensing or BLE diagnostics. BME680, MicroSD, the display, LEDs and buttons are not initialized.
+The independent `altruist-insight` package reads the onboard SCD41, serves ROHI Control over BLE, runs Wi-Fi/IP
+and synchronizes time over NTP. Wi-Fi starts unconfigured; sensing and BLE do not require a network or identity.
+There is no TCP control endpoint, connectivity service or telemetry uplink. The Robonomics packet format cannot
+encode SCD4x measurements; SCD41 telemetry requires a supported encoding and an integrated delivery backend.
+BME680, MicroSD, the display, LEDs and buttons are not initialized.
 
 Run from the repository root:
 
@@ -83,6 +84,10 @@ terminal over a generic Bluetooth serial service.
 | Device summary | Firmware/platform identity, uptime and service health |
 | `sensors` | Latest SCD41 CO₂ (ppm), temperature (°C) and relative humidity (%), health and fault reporting |
 | `scd41` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
+| `wireless` | Wi-Fi and BLE status; scan, reconnect and disconnect actions |
+| `wireless` configuration | Wi-Fi and IP settings apply live; BLE name changes require a reboot |
+| `time` | NTP synchronization status; default public servers, not configurable on Insight |
+| `identity` | Provision or erase a device identity; not used for telemetry on Insight |
 | `logging` | RAM diagnostic tail, download and clear actions; records do not survive reboot |
 | `logging` configuration | Existing logging settings, persisted in `rohi-cfg`; changes apply without a network identity |
 | `system` | System information and reset/crash diagnostics; `rohi … system reboot` and `rohi … system factory_reset` |
@@ -90,6 +95,38 @@ terminal over a generic Bluetooth serial service.
 Use the discovered section/action help before changing settings. Internal logging means **RAM** on this firmware;
 selecting SD does not enable the board's MicroSD hardware. The log has monotonic timestamps, not synchronized UTC.
 Factory reset formats only configuration, not application flash; it does not provision an identity.
+
+On a trusted, supervised bench, provision Wi-Fi via the existing generic client (password from a hidden prompt
+or stdin), then inspect status:
+
+```bash
+rohi -D ble://ALTRUIST-INSIGHT-XXXX config wireless wifi_ssid=office wifi_password=-
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status wireless
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status time
+rohi -D ble://ALTRUIST-INSIGHT-XXXX action identity provision secret=-
+```
+
+Identity provisioning takes a host-derived 32-byte Ed25519 secret in hexadecimal via a hidden prompt or stdin;
+see [identity provisioning](../use/desktop/actions.md). It is optional and has no current uplink consumer.
+NTP is unauthenticated and must not be used for security decisions. The time service is unsynchronized until a
+valid sample arrives; the RAM log continues to use monotonic timestamps.
+
+Identity erase removes the section and rewrites both configuration slots before reporting success, preventing
+normal A/B recovery from restoring that identity from the previous slot. If an erase fails or power is lost before
+success, the older identity may still be recovered even when the current status says unprovisioned; retry the erase
+and confirm success. Erasure is not a guarantee of physical secret destruction, including flash remanence or copies
+outside the configuration slots. The rewrite copies all other sections without decoding them.
+
+Wireless configuration changes and resets also refresh the fallback slot before reporting success, so normal A/B
+recovery does not restore an older password after a completed rotation or reset. If an operation fails or power is
+lost before success, old credentials can remain recoverable; retry the operation (or reset the `wireless` section)
+and confirm success. This is not a guarantee of physical secret destruction. These operations perform extra flash
+commits, increasing wear.
+
+Configuration writes can report an error after their commit reached flash. Insight reopens the store and republishes
+its recovered Wi-Fi and logging settings before returning the error; inspect status and configuration before
+retrying. If recovery cannot read the store, it is quarantined, Wi-Fi is unconfigured and logging defaults apply.
+A failed factory reset likewise leaves storage unavailable until a successful retry.
 
 Sensor startup and transactions use the shared SCD4x driver and bounded retry/timeout behavior. Readings are absent
 until available; faults are reported rather than stopping BLE or the whole runtime. Configuration storage failures
@@ -101,8 +138,11 @@ also leave basic sensing and BLE diagnostics available.
 no pairing, bonding, link encryption or authentication. ROHI BLE framing adds no cryptography. The firmware does
 not add a new security protocol and does not claim that a discovered device or connected central is authenticated.
 
-Anyone in radio range can connect, read diagnostics, change exposed configuration, clear logs, reboot or factory-reset
-the device. A provisioned network identity would not secure this link. This behavior permits diagnostics before
+Anyone in radio range can connect, read diagnostics, change exposed configuration, provision or erase the identity,
+clear logs, reboot or factory-reset the device. Wi-Fi passwords and identity secrets sent over BLE are exposed
+to passive radio listeners; nearby clients can also send their own provisioning and configuration requests.
+The secret input prompt only protects against command-line exposure, not BLE interception. A provisioned network
+identity would not secure this link. This behavior permits diagnostics before
 provisioning, but is suitable only for a trusted, supervised MVP/bench environment with no sensitive data. It is
 **not suitable for unattended or adversarial deployment**. Deployment owners must accept this limitation explicitly;
 real-world suitability and provisioning behavior remain unverified.
@@ -121,7 +161,8 @@ firmware commit, then check:
 - SCD41 discovery, periodic changes in readings and sensor state through Control.
 - Sensor absence/read errors/timeouts without loss of BLE diagnostics, and recovery after the sensor returns.
 - Configuration persistence, RAM log tail/download/clear, system information, reboot and factory reset.
-- No Wi-Fi association or IP services; verify the open BLE access behavior, including unpaired access to mutations.
+- Wi-Fi scan, association, reconnect, IP acquisition, NTP synchronization and radio heap under concurrent BLE.
+- Verify open BLE access behavior, including unpaired access to mutations and provisioning.
 
 Record results in the [support matrix](../support/overview.md) only with hardware evidence. Compilation and host
 tests do not satisfy the on-device acceptance criteria.
