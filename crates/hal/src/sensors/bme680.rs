@@ -58,7 +58,9 @@
 //! Polling is bounded, but each I²C transaction must also be bounded by the
 //! caller, for example with [`crate::runtime::TimeoutI2c`]. Dropping a
 //! measurement may leave a conversion running; the next measurement waits
-//! for sleep before starting another. Only the BME680 low-gas variant is
+//! for sleep before starting another. Humidity and gas control settings are
+//! checked before and after each conversion; a reset produces an error until
+//! the runner reinitializes the driver. Only the BME680 low-gas variant is
 //! accepted, not the BME688. Hardware operation is not verified.
 
 use core::fmt::Debug;
@@ -186,6 +188,8 @@ pub enum Error<E> {
     UnsupportedChip(u8),
     /// Factory calibration is missing or invalid.
     Calibration,
+    /// Humidity or gas configuration was lost; reinitialize the sensor.
+    ConfigurationLost,
     /// A conversion or return to sleep did not complete in time.
     Timeout,
     /// The conversion produced an invalid result.
@@ -206,7 +210,9 @@ impl<E: Debug> DriverError for Error<E> {
     fn code(&self) -> SensorErrorCode {
         match self {
             Self::Absent | Self::Timeout => SensorErrorCode::Timeout,
-            Self::Bus(_) | Self::UnsupportedChip(_) => SensorErrorCode::Bus,
+            Self::Bus(_) | Self::UnsupportedChip(_) | Self::ConfigurationLost => {
+                SensorErrorCode::Bus
+            }
             Self::Calibration => SensorErrorCode::Calibration,
             Self::InvalidData => SensorErrorCode::InvalidData,
         }
@@ -580,14 +586,28 @@ impl<I2C: I2c, D: DelayNs> Bme680<I2C, D> {
         Err(Error::Timeout)
     }
 
+    async fn check_configuration(&mut self) -> Result<(), Error<I2C::Error>> {
+        let mut controls = [0; 3];
+        self.read(0x70, &mut controls).await?;
+        if controls[0] & 0x08 != 0
+            || controls[1] & 0x3f != 0x10
+            || controls[2] & 0x07 != self.config.humidity as u8
+        {
+            return Err(Error::ConfigurationLost);
+        }
+        Ok(())
+    }
+
     /// Starts one conversion and returns a compensated observation.
     ///
     /// # Errors
     /// Returns [`Error::Calibration`] before initialization, [`Error::Timeout`]
-    /// if conversion does not finish, or a bus or invalid-data error.
+    /// if conversion does not finish, [`Error::ConfigurationLost`] if humidity
+    /// or gas settings no longer match, or a bus or invalid-data error.
     pub async fn measure(&mut self) -> Result<Reading, Error<I2C::Error>> {
         let cal = self.calibration.ok_or(Error::Calibration)?;
         self.wait_sleep().await?;
+        self.check_configuration().await?;
         let mut previous = [0; 2];
         self.read(0x1d, &mut previous).await?;
         self.write(
@@ -602,6 +622,7 @@ impl<I2C: I2c, D: DelayNs> Bme680<I2C, D> {
             let mut data = [0; 15];
             self.read(0x1d, &mut data).await?;
             if data[0] & 0x80 != 0 && (previous[0] & 0x80 == 0 || data[1] != previous[1]) {
+                self.check_configuration().await?;
                 return cal.compensate(&Raw::parse(&data)).ok_or(Error::InvalidData);
             }
             self.delay.delay_ms(POLL_MS).await;
@@ -766,8 +787,10 @@ mod tests {
         d[2..10].copy_from_slice(&[0x80, 0, 0, 0x80, 0, 0, 0x80, 0]);
         let (mut driver, _) = initialized();
         driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0x10, 1]);
         driver.i2c.push_read(&[0, 0]);
         driver.i2c.push_read(&d);
+        driver.i2c.push_read(&[0, 0x10, 1]);
         let reading = block_on(driver.measure()).unwrap();
         assert!((reading.temperature - 26.54536).abs() < 0.001);
         assert!((reading.pressure - 81799.98).abs() < 0.1);
@@ -783,9 +806,11 @@ mod tests {
         assert!(writes.contains(&vec![0x64, 0x65]));
         assert!(writes.contains(&vec![0x71, 0x10]));
         driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0x10, 1]);
         driver.i2c.push_read(&[0x80, 255]);
         driver.i2c.push_read(&field(0x30, 255));
         driver.i2c.push_read(&field(0x20, 0));
+        driver.i2c.push_read(&[0, 0x10, 1]);
         let clock = FixedClock(MonotonicTimestamp::from_millis(42));
         let Some(MeasurementUpdate::Bme680(update)) = block_on(driver.sample(&clock)).unwrap()
         else {
@@ -805,6 +830,7 @@ mod tests {
         }
         assert_eq!(block_on(driver.measure()), Err(Error::Timeout));
         driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0x10, 1]);
         driver.i2c.push_read(&[0x80, 9]);
         for _ in 0..POLLS {
             driver.i2c.push_read(&field(0x30, 9));
@@ -814,6 +840,62 @@ mod tests {
         assert_eq!(block_on(driver.measure()), Err(Error::Absent));
         driver.i2c.push_error(ErrorKind::Bus);
         assert_eq!(block_on(driver.measure()), Err(Error::Bus(ErrorKind::Bus)));
+    }
+
+    #[test]
+    fn reset_between_samples_fails_until_reinitialized() {
+        let (mut driver, _) = initialized();
+        let clock = FixedClock(MonotonicTimestamp::from_millis(42));
+        driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0x10, 1]);
+        driver.i2c.push_read(&[0, 0]);
+        driver.i2c.push_read(&field(0x30, 1));
+        driver.i2c.push_read(&[0, 0x10, 1]);
+        assert!(block_on(driver.sample(&clock)).unwrap().is_some());
+
+        for _ in 0..3 {
+            driver.i2c.push_read(&[0]);
+            driver.i2c.push_read(&[0, 0, 0]);
+        }
+        let writes_before = driver.i2c.writes.len();
+        for _ in 0..3 {
+            let err = block_on(driver.sample(&clock)).unwrap_err();
+            assert_eq!(err, Error::ConfigurationLost);
+            assert_eq!(err.code(), SensorErrorCode::Bus);
+            assert!(!err.is_absent());
+        }
+        assert!(
+            !driver.i2c.writes[writes_before..]
+                .iter()
+                .any(|w| w == &[0x74, 0x4d])
+        );
+
+        let (a, b, c) = coeffs();
+        driver.i2c.push_read(&[0x61]);
+        driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&a);
+        driver.i2c.push_read(&b);
+        driver.i2c.push_read(&c);
+        block_on(driver.init()).unwrap();
+        driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0x10, 1]);
+        driver.i2c.push_read(&[0, 0]);
+        driver.i2c.push_read(&field(0x30, 1));
+        driver.i2c.push_read(&[0, 0x10, 1]);
+        assert!(block_on(driver.sample(&clock)).unwrap().is_some());
+    }
+
+    #[test]
+    fn configuration_loss_during_conversion_is_not_published() {
+        for lost in [[0, 0x10, 0], [0, 0, 1], [8, 0x10, 1]] {
+            let (mut driver, _) = initialized();
+            driver.i2c.push_read(&[0]);
+            driver.i2c.push_read(&[0, 0x10, 1]);
+            driver.i2c.push_read(&[0, 0]);
+            driver.i2c.push_read(&field(0x30, 1));
+            driver.i2c.push_read(&lost);
+            assert_eq!(block_on(driver.measure()), Err(Error::ConfigurationLost));
+        }
     }
 
     #[test]
@@ -894,8 +976,10 @@ mod tests {
         assert!(driver.i2c.writes.contains(&vec![0x72, 3]));
         assert!(driver.i2c.writes.contains(&vec![0x64, 0x99]));
         driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0x10, 3]);
         driver.i2c.push_read(&[0, 0]);
         driver.i2c.push_read(&field(0x30, 0));
+        driver.i2c.push_read(&[0, 0x10, 3]);
         block_on(driver.measure()).unwrap();
         assert!(driver.i2c.writes.contains(&vec![0x74, 0xb1]));
     }
