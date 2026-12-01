@@ -22,7 +22,7 @@ use rohi_sdk::config::ConfigStorage;
 use rohi_sdk::control::{Device, DeviceInfo};
 use rohi_sdk::crash::Report;
 use rohi_sdk::identity::IdentityService;
-use rohi_sdk::net::{BleProbe, WirelessService};
+use rohi_sdk::net::{BleProbe, HeapStats, WirelessProbe, WirelessService};
 use rohi_sdk::sensors::SensorsService;
 use rohi_sdk::service::{FactoryReset, Startup, Statuses};
 use rohi_sdk::system::{SystemError, SystemPlatform, SystemService};
@@ -42,7 +42,22 @@ pub struct Platform<S: ConfigStorage + 'static> {
     pub boot_report: fn() -> Option<Report>,
 }
 
-type Wireless<B> = Startup<WirelessService<'static, RawMutex, Delay, EmbassyClock, (), B>>;
+type Wireless<B> = Startup<WirelessService<'static, RawMutex, Delay, EmbassyClock, HeapProbe, B>>;
+
+struct HeapProbe;
+
+impl WirelessProbe for HeapProbe {
+    fn heap(&self) -> Option<HeapStats> {
+        #[cfg(feature = "esp32c6")]
+        {
+            Some(rohi_sdk::esp::net::wireless_heap().stats())
+        }
+        #[cfg(not(feature = "esp32c6"))]
+        {
+            None
+        }
+    }
+}
 
 impl<S: ConfigStorage + 'static> SystemPlatform for Platform<S>
 where
@@ -118,7 +133,7 @@ where
         logging: logging::LOGGING.service(),
         identity: IdentityService(owner),
         wireless: Startup::new(
-            WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, (), ble),
+            WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, HeapProbe, ble),
             network_failed,
         ),
         time: Startup::new(crate::time::TimeStatus, time_failed),
@@ -228,7 +243,7 @@ mod tests {
             logging: logging::LOGGING.service(),
             identity: IdentityService(&*owner),
             wireless: Startup::new(
-                WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, (), Ble),
+                WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, HeapProbe, Ble),
                 true,
             ),
             time: Startup::new(crate::time::TimeStatus, true),
