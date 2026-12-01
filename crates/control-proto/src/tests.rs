@@ -672,7 +672,7 @@ const FIELD_DESCRIPTOR_BUDGET: usize = 56;
 const FIELD_VALUE_BUDGET: usize = 96;
 // Sixteen services (twelve before the control endpoints): 1048 bytes measured.
 const SERVICES_STATUS_BUDGET: usize = 1088;
-const SERVICE_STATUS_BUDGET: usize = 1988;
+const SERVICE_STATUS_BUDGET: usize = 1900;
 const CONFIG_SECTION_BUDGET: usize = 1536;
 const PATCH_BUDGET: usize = 768;
 

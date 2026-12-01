@@ -188,7 +188,7 @@ pub enum Error<E> {
     Calibration,
     /// A conversion or return to sleep did not complete in time.
     Timeout,
-    /// The conversion was skipped or produced an invalid result.
+    /// The conversion produced an invalid result.
     InvalidData,
 }
 
@@ -311,9 +311,6 @@ impl Calibration {
     }
 
     fn compensate(&self, raw: &Raw) -> Option<Reading> {
-        if raw.t == 0x80000 || raw.p == 0x80000 || raw.h == 0x8000 {
-            return None;
-        }
         let d = raw.t as f32 / 131072.0 - self.t1 as f32 / 8192.0;
         let fine = (raw.t as f32 / 16384.0 - self.t1 as f32 / 1024.0) * self.t2 as f32
             + d * d * self.t3 as f32 * 16.0;
@@ -746,18 +743,36 @@ mod tests {
                 None
             );
         }
-        let mut d = field(0x30, 1);
-        d[5..8].copy_from_slice(&[0x80, 0, 0]);
-        assert!(cal.compensate(&Raw::parse(&d)).is_none());
-        let mut d = field(0x30, 1);
-        d[2..5].copy_from_slice(&[0x80, 0, 0]);
-        assert!(cal.compensate(&Raw::parse(&d)).is_none());
-        let mut d = field(0x30, 1);
-        d[8..10].copy_from_slice(&[0x80, 0]);
-        assert!(cal.compensate(&Raw::parse(&d)).is_none());
         let mut bad = cal;
         bad.p1 = 0;
         assert!(bad.compensate(&Raw::parse(&field(0x30, 1))).is_none());
+        let mut d = field(0x30, 1);
+        d[5..8].fill(0);
+        assert!(cal.compensate(&Raw::parse(&d)).is_none());
+    }
+
+    #[test]
+    fn midpoint_adcs_are_valid_measurements() {
+        let (a, b, c) = coeffs();
+        let cal = Calibration::parse(&a, &b, &c);
+        for (start, end) in [(2, 5), (5, 8), (8, 10)] {
+            let mut d = field(0, 1);
+            d[start..end].fill(0);
+            d[start] = 0x80;
+            assert!(cal.compensate(&Raw::parse(&d)).is_some());
+        }
+
+        let mut d = field(0, 1);
+        d[2..10].copy_from_slice(&[0x80, 0, 0, 0x80, 0, 0, 0x80, 0]);
+        let (mut driver, _) = initialized();
+        driver.i2c.push_read(&[0]);
+        driver.i2c.push_read(&[0, 0]);
+        driver.i2c.push_read(&d);
+        let reading = block_on(driver.measure()).unwrap();
+        assert!((reading.temperature - 26.54536).abs() < 0.001);
+        assert!((reading.pressure - 81799.98).abs() < 0.1);
+        assert!((reading.humidity - 60.94434).abs() < 0.001);
+        assert_eq!(reading.gas_resistance, None);
     }
 
     #[test]

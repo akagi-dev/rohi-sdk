@@ -81,10 +81,6 @@ four; the after column holds a whole service status (20 values), a whole schema 
 names) and 12 actions in one response. `GetConfigSectionResponse` carries the effective values plus the compact list of overridden field ids (`overridden`), and `PatchConfigSectionRequest` its `set` / `clear` mutations; both are new rows, measured after the overrides model. Raising a budget is a deliberate decision: measure the control task again and
 update this table.
 
-The table above records the earlier compact-layout comparison. Adding the BME680 raised the service limit from
-20 to 21 fields. On the host, `GetServiceStatusResponse` is now 1,920 bytes with a 1,988-byte budget, and
-`Response` is 2,200 bytes; the firmware control stack high-water mark with this change has not been measured.
-
 ### Measuring the control task
 
 The stack high-water mark of the control path has to be measured on a device, so that a future change has a concrete

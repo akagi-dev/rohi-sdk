@@ -92,7 +92,7 @@
 //! `route<i>.profile` (the profile index), `.endpoint`, `.fallback` (absent
 //! without one), `.interval_s`, `.queue_depth`, `.delivered`, `.retries` and
 //! `.active_path` (`0` none, `1` the primary, `2` the fallback). That is
-//! 20 status fields for two slots, which is why the
+//! exactly the limit of 20 status fields for two slots, which is why the
 //! failover count and the other counters are not exposed per route. An empty
 //! slot reports only `state = empty`; a slot whose route was just replaced
 //! reports zero counters until the publisher has looked at it. Packet
@@ -525,7 +525,7 @@ macro_rules! status_schema {
 
 /// The route count of a build, as a type: the status schema of a service with `N` route
 /// slots. [`RouteSlots`] is implemented for 1 and 2 slots (two aggregates and nine fields per
-/// slot: 20 fields in total); any other count does not compile, so no schema
+/// slot: at most 20, the limit of status fields); any other count does not compile, so no schema
 /// exists for a count the build does not use.
 pub struct Slots<const N: usize>;
 

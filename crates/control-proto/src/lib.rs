@@ -202,7 +202,7 @@
 //! | [`limits::MAX_VARIANT_NAME_LEN`] | 16 | enum variant name |
 //! | [`limits::MAX_ENUMS`], [`limits::MAX_SERVICE_ENUMS`], [`limits::MAX_ENUM_VARIANTS`] | 3, 1, 9 | enums per config schema, enums per service or action schema, variants per enum |
 //! | [`limits::MAX_SELECTIONS`] | 2 | bitset arguments per action schema |
-//! | [`limits::MAX_SCHEMA_FIELDS`], [`limits::MAX_STATUS_FIELDS`] | 21, 21 | service schema and status fields |
+//! | [`limits::MAX_SCHEMA_FIELDS`], [`limits::MAX_STATUS_FIELDS`] | 20, 20 | service schema and status fields |
 //! | [`limits::MAX_CONFIG_FIELDS`], [`limits::MAX_MUTATIONS`] | 16, 8 | config fields per section, mutations per patch |
 //! | [`limits::MAX_CONFIG_SECTIONS`], [`limits::MAX_SERVICES`], [`limits::MAX_ACTIONS`] | 16, 16, 12 | registry entries listed |
 //! | [`limits::MAX_ISSUES`], [`limits::MAX_ISSUE_DESCRIPTORS`] | 4, 12 | active issues, issue descriptors |

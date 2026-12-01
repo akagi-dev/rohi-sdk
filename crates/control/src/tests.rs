@@ -992,7 +992,7 @@ impl Status for Many {
     const STATUS_SCHEMA: &'static [FieldDescriptor] = counters! {
         1, "f1"; 2, "f2"; 3, "f3"; 4, "f4"; 5, "f5"; 6, "f6"; 7, "f7"; 8, "f8"; 9, "f9"; 10, "f10";
         11, "f11"; 12, "f12"; 13, "f13"; 14, "f14"; 15, "f15"; 16, "f16"; 17, "f17"; 18, "f18";
-        19, "f19"; 20, "f20"; 21, "f21";
+        19, "f19"; 20, "f20";
     };
 
     async fn summary(&self) -> ServiceSummary {
@@ -1000,7 +1000,7 @@ impl Status for Many {
     }
 
     async fn status(&self, out: &mut impl StatusWriter) -> Result<(), WriteError> {
-        for id in 1..=21 {
+        for id in 1..=20 {
             out.u64(id, u64::from(id) * 100)?;
         }
         Ok(())
@@ -1049,7 +1049,7 @@ fn full_schemas_status_and_action_lists_fit_one_response() {
         panic!()
     };
     assert_eq!(schema.fields.len(), rohi_service::MAX_FIELDS);
-    assert_eq!(schema.fields[20].name.as_str(), "f21");
+    assert_eq!(schema.fields[19].name.as_str(), "f20");
 
     let Reply::GetServiceStatus(status) = call(
         &controller,
@@ -1061,7 +1061,7 @@ fn full_schemas_status_and_action_lists_fit_one_response() {
         panic!()
     };
     assert_eq!(status.fields.len(), rohi_service::MAX_FIELDS);
-    assert_eq!(status.fields[20].field_id, 21);
+    assert_eq!(status.fields[19].field_id, 20);
 
     let Reply::ListActions(list) = call(
         &controller,

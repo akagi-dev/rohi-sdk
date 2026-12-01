@@ -17,9 +17,10 @@
 ///////////////////////////////////////////////////////////////////////////////
 //! The sensors in the generic service pipeline.
 //!
-//! Every measurement of a present sensor is a status field named
-//! `<sensor>.<measurement>` in the canonical unit of its type, absent until
-//! the sensor delivered a value.
+//! Measurements other than BME680 are status fields named
+//! `<sensor>.<measurement>` in the canonical unit of their type, absent until
+//! the sensor delivered a value. BME680 still contributes to health and issues;
+//! its measurements are available in the snapshot.
 
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use heapless::Vec;
@@ -33,8 +34,8 @@ use crate::measurements::{Measurement, MeasurementsSnapshot};
 use crate::runtime::{MeasurementHandle, MeasurementServiceError};
 use crate::sensor::{SensorKind, SensorState};
 use crate::units::{
-    Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Ohms, Pascal, Ppb, Ppm, PulseCount,
-    RadiationLevel, RelativeHumidity,
+    Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Pascal, Ppb, Ppm, PulseCount, RadiationLevel,
+    RelativeHumidity,
 };
 
 /// A typed unit value in the canonical unit of its measurement type.
@@ -57,7 +58,6 @@ canonical!(
     Celsius => F32(f32),
     RelativeHumidity => F32(f32),
     Pascal => F32(f32),
-    Ohms => F32(f32),
     Ppm => F32(f32),
     Ppb => F32(f32),
     Decibels => F32(f32),
@@ -92,10 +92,6 @@ const FIELDS: &[FieldDescriptor] = measurement_fields! {
     15, "ags3871.co", ValueKind::F32, Unit::Ppm;
     16, "radsens.radiation", ValueKind::F32, Unit::MicrosievertsPerHour;
     17, "radsens.pulses", ValueKind::U64, Unit::None;
-    18, "bme680.temperature", ValueKind::F32, Unit::Celsius;
-    19, "bme680.humidity", ValueKind::F32, Unit::Percent;
-    20, "bme680.gas_resistance", ValueKind::F32, Unit::Ohms;
-    21, "bme680.pressure", ValueKind::F32, Unit::Pascal;
 };
 
 fn put<T: Canonical>(
@@ -143,12 +139,6 @@ fn write(out: &mut impl StatusWriter, snapshot: &MeasurementsSnapshot) -> Result
     if let Some(g) = &m.radsens {
         put(out, 16, &g.radiation)?;
         put(out, 17, &g.pulses)?;
-    }
-    if let Some(g) = &m.bme680 {
-        put(out, 18, &g.temperature)?;
-        put(out, 19, &g.humidity)?;
-        put(out, 20, &g.gas_resistance)?;
-        put(out, 21, &g.pressure)?;
     }
     Ok(())
 }
@@ -303,7 +293,9 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Bme680Update, Bmx280Update, MeasurementStore, MeasurementUpdate, SensorEvent};
+    use crate::{
+        Bme680Update, Bmx280Update, MeasurementStore, MeasurementUpdate, Ohms, SensorEvent,
+    };
     use rohi_time::MonotonicTimestamp;
 
     #[derive(Default)]
@@ -344,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn bme680_status_omits_invalid_gas_and_keeps_stable_field_ids() {
+    fn bme680_measurements_are_not_in_generic_status() {
         let mut store = MeasurementStore::new();
         let update = |gas_resistance| {
             MeasurementUpdate::Bme680(Bme680Update {
@@ -362,16 +354,7 @@ mod tests {
             &store.snapshot(MonotonicTimestamp::from_millis(10)),
         )
         .unwrap();
-        assert_eq!(
-            out.0,
-            [
-                (18, Value::F32(22.0)),
-                (19, Value::F32(50.0)),
-                (20, Value::F32(1234.0)),
-                (21, Value::F32(100_000.0))
-            ]
-        );
-        assert_eq!(FIELDS[19].unit, Unit::Ohms);
+        assert!(out.0.is_empty());
         store.apply(SensorEvent::Measurements(update(None)));
         let mut out = Collect::default();
         write(
@@ -379,15 +362,45 @@ mod tests {
             &store.snapshot(MonotonicTimestamp::from_millis(10)),
         )
         .unwrap();
-        assert_eq!(
-            out.0,
-            [
-                (18, Value::F32(22.0)),
-                (19, Value::F32(50.0)),
-                (21, Value::F32(100_000.0))
-            ]
-        );
-        assert_eq!(issue_code(SensorKind::Bme680), FIRST_SERVICE_ISSUE + 7);
+        assert!(out.0.is_empty());
+    }
+
+    #[test]
+    fn bme680_faults_affect_health_and_are_reported() {
+        use crate::runtime::MeasurementService;
+        use embassy_futures::{block_on, join::join};
+        use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+
+        for (state, health, severity) in [
+            (
+                SensorState::Error,
+                ServiceHealth::Error,
+                IssueSeverity::Error,
+            ),
+            (
+                SensorState::Degraded,
+                ServiceHealth::Degraded,
+                IssueSeverity::Warning,
+            ),
+        ] {
+            let mut store = MeasurementStore::new();
+            store.apply(SensorEvent::StateChanged {
+                sensor: SensorKind::Bme680,
+                state,
+                timestamp: MonotonicTimestamp::from_millis(10),
+            });
+            let snapshot = store.snapshot(MonotonicTimestamp::from_millis(10));
+            assert_eq!(summary(&snapshot).health, health);
+            let runtime = MeasurementService::<NoopRawMutex>::new();
+            let service = SensorsService(runtime.handle());
+            let mut issues = Vec::new();
+            block_on(join(service.issues(&mut issues), async {
+                runtime.accept().await.respond(snapshot);
+            }));
+            assert_eq!(issues.len(), 1);
+            assert_eq!(issues[0].code, FIRST_SERVICE_ISSUE + 7);
+            assert_eq!(issues[0].severity, severity);
+        }
     }
 
     #[test]
@@ -397,10 +410,10 @@ mod tests {
         let runtime = MeasurementService::<NoopRawMutex>::new();
         let service = SensorsService(runtime.handle());
         let _registry = rohi_service::Statuses::<NoopRawMutex, _>::new((&service,));
-        assert_eq!(FIELDS.len(), 21);
+        assert_eq!(FIELDS.len(), 17);
         assert!(FIELDS.len() <= rohi_service::MAX_FIELDS);
         assert_eq!(
-            FIELDS[..17]
+            FIELDS
                 .iter()
                 .map(|field| (field.id, field.name))
                 .collect::<std::vec::Vec<_>>(),

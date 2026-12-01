@@ -82,9 +82,9 @@ terminal over a generic Bluetooth serial service.
 | Available service or operation | Use |
 |--------------------------------|-----|
 | Device summary | Firmware/platform identity, uptime and service health |
-| `sensors` | SCD41 CO₂ (ppm), temperature (°C) and humidity (%); BME680 temperature (°C), humidity (%), pressure (Pa) and raw gas resistance (ohms), health and fault reporting |
+| `sensors` | SCD41 CO₂ (ppm), temperature (°C) and humidity (%), sensor health and fault reporting |
 | `scd41` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
-| `bme680` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
+| `bme680` | Sensor model and lifecycle, temperature (°C), humidity (%), pressure (Pa) and raw gas resistance (ohms) |
 | `logging` | RAM diagnostic tail, download and clear actions; records do not survive reboot |
 | `logging` configuration | Existing logging settings, persisted in `rohi-cfg`; changes apply without a network identity |
 | `system` | System information and reset/crash diagnostics; `rohi … system reboot` and `rohi … system factory_reset` |

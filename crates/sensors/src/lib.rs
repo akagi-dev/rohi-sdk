@@ -131,9 +131,10 @@
 //! With the `service` feature, `SensorsService` exposes a
 //! [`runtime::MeasurementHandle`] as the generic read-only `sensors` service
 //! of `rohi-service`. Status fields use the canonical unit of their type and
-//! are absent until the sensor has delivered a value. Gas resistance is in
-//! ohms; an invalid gas observation removes the gas status value. Every
-//! request takes a fresh snapshot.
+//! are absent until the sensor has delivered a value. BME680 measurements are
+//! not fields of this generic service; they remain available in the snapshot.
+//! BME680 state still contributes to service health and issues. Every request
+//! takes a fresh snapshot.
 //!
 //! ```text
 //! $ rohi status sensors

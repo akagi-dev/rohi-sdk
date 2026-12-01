@@ -83,7 +83,18 @@ impl Service for Bme680Service<'_> {
 impl Status for Bme680Service<'_> {
     const VERSION: u16 = 1;
     const ESSENTIAL: bool = false;
-    const STATUS_SCHEMA: &'static [FieldDescriptor] = Scd41Service::STATUS_SCHEMA;
+    const STATUS_SCHEMA: &'static [FieldDescriptor] = &[
+        FieldDescriptor::new(1, "model", ValueKind::String),
+        FieldDescriptor::new(2, "state", ValueKind::Enum).with_enum(1),
+        FieldDescriptor::new(3, "available", ValueKind::Bool),
+        FieldDescriptor::new(4, "error_count", ValueKind::U64),
+        FieldDescriptor::new(5, "last_error", ValueKind::String),
+        FieldDescriptor::new(6, "last_success_ms", ValueKind::U64).unit(Unit::Ms),
+        FieldDescriptor::new(7, "temperature", ValueKind::F32).unit(Unit::Celsius),
+        FieldDescriptor::new(8, "humidity", ValueKind::F32).unit(Unit::Percent),
+        FieldDescriptor::new(9, "pressure", ValueKind::F32).unit(Unit::Pascal),
+        FieldDescriptor::new(10, "gas_resistance", ValueKind::F32).unit(Unit::Ohms),
+    ];
     const ENUMS: &'static [EnumDescriptor] = Scd41Service::ENUMS;
 
     async fn summary(&self) -> ServiceSummary {
@@ -92,10 +103,32 @@ impl Status for Bme680Service<'_> {
 
     async fn status(&self, out: &mut impl StatusWriter) -> Result<(), WriteError> {
         if let Ok(snapshot) = self.0.snapshot().await {
-            write(out, &snapshot, SensorKind::Bme680, "BME680")?;
+            write_bme680(out, &snapshot)?;
         }
         Ok(())
     }
+}
+
+fn write_bme680(
+    out: &mut impl StatusWriter,
+    snapshot: &MeasurementsSnapshot,
+) -> Result<(), WriteError> {
+    write(out, snapshot, SensorKind::Bme680, "BME680")?;
+    if let Some(measurements) = &snapshot.measurements.bme680 {
+        if let Some(value) = measurements.temperature.value {
+            out.f32(7, value.0)?;
+        }
+        if let Some(value) = measurements.humidity.value {
+            out.f32(8, value.0)?;
+        }
+        if let Some(value) = measurements.pressure.value {
+            out.f32(9, value.0)?;
+        }
+        if let Some(value) = measurements.gas_resistance.value {
+            out.f32(10, value.0)?;
+        }
+    }
+    Ok(())
 }
 
 async fn summary(handle: MeasurementHandle<'_, RawMutex>, kind: SensorKind) -> ServiceSummary {
@@ -157,8 +190,8 @@ mod tests {
     extern crate std;
     use super::*;
     use rohi_sdk::sensors::{
-        Celsius, MeasurementStore, MeasurementUpdate, Ppm, RelativeHumidity, Scd4xUpdate,
-        SensorEvent,
+        Bme680Update, Celsius, MeasurementStore, MeasurementUpdate, Ohms, Pascal, Ppm,
+        RelativeHumidity, Scd4xUpdate, SensorEvent,
     };
     use rohi_sdk::service::Value;
     use rohi_sdk::time::MonotonicTimestamp;
@@ -242,5 +275,32 @@ mod tests {
         assert!(out.0.contains(&(1, Value::text("BME680").unwrap())));
         assert!(out.0.contains(&(2, Value::Enum(4))));
         assert!(out.0.contains(&(3, Value::Bool(false))));
+    }
+
+    #[test]
+    fn bme680_status_reports_units_and_omits_invalid_gas() {
+        let time = MonotonicTimestamp::from_millis(100);
+        let mut store = MeasurementStore::new();
+        let mut update = Bme680Update {
+            temperature: Celsius(21.5),
+            humidity: RelativeHumidity(40.0),
+            pressure: Pascal(101_325.0),
+            gas_resistance: Some(Ohms(42_000.0)),
+            timestamp: time,
+        };
+        store.apply(SensorEvent::Measurements(MeasurementUpdate::Bme680(update)));
+        let mut out = Fields::default();
+        write_bme680(&mut out, &store.snapshot(time)).unwrap();
+        assert!(out.0.contains(&(7, Value::F32(21.5))));
+        assert!(out.0.contains(&(8, Value::F32(40.0))));
+        assert!(out.0.contains(&(9, Value::F32(101_325.0))));
+        assert!(out.0.contains(&(10, Value::F32(42_000.0))));
+        assert_eq!(Bme680Service::STATUS_SCHEMA[9].unit, Unit::Ohms);
+
+        update.gas_resistance = None;
+        store.apply(SensorEvent::Measurements(MeasurementUpdate::Bme680(update)));
+        let mut out = Fields::default();
+        write_bme680(&mut out, &store.snapshot(time)).unwrap();
+        assert!(!out.0.iter().any(|(id, _)| *id == 10));
     }
 }
