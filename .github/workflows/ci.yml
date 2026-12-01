@@ -167,6 +167,33 @@ jobs:
       - name: The image fits the factory partition
         run: scripts/image-fits.sh ${{ matrix.chip }}
 
+  insight:
+    name: Altruist Insight (ESP32-C6)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          target: riscv32imac-unknown-none-elf
+          toolchain: 1.99.1
+          components: rust-src, clippy
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: insight-esp32c6
+      - name: Test portable services
+        run: cargo test -p altruist-insight
+      - name: Check firmware
+        run: cargo check-insight
+      - name: Clippy firmware
+        run: cargo clippy -p altruist-insight --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf -- -D warnings
+      - name: Build firmware
+        run: cargo build-insight
+
   memory-check:
     name: Memory (${{ matrix.chip }})
     runs-on: ubuntu-latest
