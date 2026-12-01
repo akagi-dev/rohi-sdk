@@ -44,7 +44,7 @@ pub struct Platform<S: ConfigStorage + 'static> {
 
 type Wireless<B> = Startup<WirelessService<'static, RawMutex, Delay, EmbassyClock, HeapProbe, B>>;
 
-/// Reports wireless heap statistics on ESP32-C6; unavailable on other targets.
+/// Reports wireless heap statistics with the `esp32c6` feature; otherwise unavailable.
 pub struct HeapProbe;
 
 impl WirelessProbe for HeapProbe {
