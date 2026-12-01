@@ -61,7 +61,8 @@ async fn main(spawner: Spawner) -> ! {
         Ok(board) => esp::start_sensors(spawner, board),
         Err(error) => {
             log::error!(target: "board", "Initialization failed, sensors disabled (err={error:?})");
-            altruist_insight::runtime::sensor_unavailable();
+            altruist_insight::runtime::sensor_unavailable(rohi_sdk::sensors::SensorKind::Scd4x);
+            altruist_insight::runtime::sensor_unavailable(rohi_sdk::sensors::SensorKind::Bme680);
         }
     }
     core::future::pending().await

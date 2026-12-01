@@ -28,10 +28,10 @@ cargo build-esp32c6
 
 ## Altruist Insight: headless ESP32-C6
 
-The independent `altruist-insight` package reads the onboard SCD41 and serves ROHI Control over BLE. It does not
+The independent `altruist-insight` package reads the onboard SCD41 and BME680 and serves ROHI Control over BLE. It does not
 start Wi-Fi, an IP stack, TCP/HTTP services, NTP or telemetry uploads. Shared networking crates in its dependency
 graph provide the BLE abstraction, not a running Wi-Fi/IP data plane. No network identity provisioning is needed
-for sensing or BLE diagnostics. BME680, MicroSD, the display, LEDs and buttons are not initialized.
+for sensing or BLE diagnostics. MicroSD, the display, LEDs and buttons are not initialized.
 
 Run from the repository root:
 
@@ -69,6 +69,7 @@ rohi scan
 rohi -D ble://ALTRUIST-INSIGHT-XXXX status
 rohi -D ble://ALTRUIST-INSIGHT-XXXX status sensors
 rohi -D ble://ALTRUIST-INSIGHT-XXXX status scd41
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status bme680
 rohi -D ble://ALTRUIST-INSIGHT-XXXX config
 rohi -D ble://ALTRUIST-INSIGHT-XXXX action
 rohi -D ble://ALTRUIST-INSIGHT-XXXX logs
@@ -81,8 +82,9 @@ terminal over a generic Bluetooth serial service.
 | Available service or operation | Use |
 |--------------------------------|-----|
 | Device summary | Firmware/platform identity, uptime and service health |
-| `sensors` | Latest SCD41 CO₂ (ppm), temperature (°C) and relative humidity (%), health and fault reporting |
+| `sensors` | SCD41 CO₂ (ppm), temperature (°C) and humidity (%); BME680 temperature (°C), humidity (%), pressure (Pa) and raw gas resistance (ohms), health and fault reporting |
 | `scd41` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
+| `bme680` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
 | `logging` | RAM diagnostic tail, download and clear actions; records do not survive reboot |
 | `logging` configuration | Existing logging settings, persisted in `rohi-cfg`; changes apply without a network identity |
 | `system` | System information and reset/crash diagnostics; `rohi … system reboot` and `rohi … system factory_reset` |
@@ -91,9 +93,14 @@ Use the discovered section/action help before changing settings. Internal loggin
 selecting SD does not enable the board's MicroSD hardware. The log has monotonic timestamps, not synchronized UTC.
 Factory reset formats only configuration, not application flash; it does not provision an identity.
 
-Sensor startup and transactions use the shared SCD4x driver and bounded retry/timeout behavior. Readings are absent
+Sensor startup and transactions use independent sensor runners on a shared bounded I²C bus. Readings are absent
 until available; faults are reported rather than stopping BLE or the whole runtime. Configuration storage failures
 also leave basic sensing and BLE diagnostics available.
+
+The schematic labels SCD41 at `0x62` and BME680 at `0x76` on SDA GPIO19 and SCL GPIO18.
+Gas resistance is a raw compensated resistance, not a VOC concentration or air-quality index. It is omitted
+until the sensor reports a valid measurement and a stable heater; temperature and humidity may be affected by
+heater self-heating and enclosure conditions. Stabilization and accuracy on this board are not yet measured.
 
 ### BLE security and deployment limits
 
@@ -119,6 +126,7 @@ firmware commit, then check:
 - USB serial boot/reset diagnostics and the detected flash capacity.
 - Advertising, connection, MTU/framing, disconnect and reconnect using `rohi`, before identity provisioning.
 - SCD41 discovery, periodic changes in readings and sensor state through Control.
+- BME680 discovery, environmental readings against reference instruments and gas resistance stabilization.
 - Sensor absence/read errors/timeouts without loss of BLE diagnostics, and recovery after the sensor returns.
 - Configuration persistence, RAM log tail/download/clear, system information, reboot and factory reset.
 - No Wi-Fi association or IP services; verify the open BLE access behavior, including unpaired access to mutations.

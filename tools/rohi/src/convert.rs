@@ -159,7 +159,16 @@ fn unit_symbol(unit: pb::Unit) -> &'static str {
         pb::Unit::Decibels => "dB",
         pb::Unit::MicrogramsPerCubicMeter => "ug/m3",
         pb::Unit::MicrosievertsPerHour => "uSv/h",
+        pb::Unit::Ohms => "ohm",
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    #[test]
+    fn ohms_have_a_readable_symbol() {
+        assert_eq!(super::unit_symbol(super::pb::Unit::Ohms), "ohm");
     }
 }
 

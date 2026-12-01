@@ -110,8 +110,8 @@
 //!
 //! # Canonical measurement names
 //!
-//! The status fields and the canonical names are `<sensor>.<measurement>` in
-//! the canonical unit of the type:
+//! The canonical names are `<sensor>.<measurement>` in the canonical unit of
+//! the type:
 //!
 //! | Field | Unit | Field | Unit |
 //! |-------|------|-------|------|
@@ -121,6 +121,7 @@
 //! | `scd4x.co2` | ppm | `radsens.radiation` | µSv/h |
 //! | `scd4x.temperature`, `scd4x.humidity` | °C, % RH | `radsens.pulses` | pulses |
 //! | `sds011.pm2_5`, `sds011.pm10` | µg/m³ | `microphone.average`, `microphone.maximum` | dB |
+//! | `bme680.temperature`, `bme680.humidity` | °C, % RH | `bme680.pressure`, `bme680.gas_resistance` | Pa, Ω |
 //!
 //! Which of them a consumer publishes, and under which stable bit, is decided
 //! by that consumer (the telemetry catalog), never by this crate.
@@ -129,11 +130,10 @@
 //!
 //! With the `service` feature, `SensorsService` exposes a
 //! [`runtime::MeasurementHandle`] as the generic read-only `sensors` service
-//! of `rohi-service`. Every measurement of a present sensor is a status field
-//! named `<sensor>.<measurement>` in the canonical unit of its type, absent
-//! until the sensor has delivered a value; the status schema has at most 20
-//! fields. Every request takes a fresh snapshot, so values and states are
-//! correct at request time.
+//! of `rohi-service`. Status fields use the canonical unit of their type and
+//! are absent until the sensor has delivered a value. Gas resistance is in
+//! ohms; an invalid gas observation removes the gas status value. Every
+//! request takes a fresh snapshot.
 //!
 //! ```text
 //! $ rohi status sensors
@@ -176,13 +176,13 @@ mod testutil;
 #[cfg(feature = "service")]
 pub use managed::SensorsService;
 pub use measurements::{
-    Ags3871Measurements, Bmx280Measurements, FreshnessPolicy, Measurement, MeasurementState,
-    Measurements, MeasurementsSnapshot, NoiseMeasurements, RadSensMeasurements, Scd4xMeasurements,
-    Sds011Measurements, Zmod4510Measurements,
+    Ags3871Measurements, Bme680Measurements, Bmx280Measurements, FreshnessPolicy, Measurement,
+    MeasurementState, Measurements, MeasurementsSnapshot, NoiseMeasurements, RadSensMeasurements,
+    Scd4xMeasurements, Sds011Measurements, Zmod4510Measurements,
 };
 pub use sensor::{
-    Ags3871Update, Bmx280Update, MeasurementUpdate, NoiseUpdate, RadSensUpdate, Scd4xUpdate,
-    Sds011Update, SensorErrorCode, SensorEvent, SensorKind, SensorState, SensorStatus,
+    Ags3871Update, Bme680Update, Bmx280Update, MeasurementUpdate, NoiseUpdate, RadSensUpdate,
+    Scd4xUpdate, Sds011Update, SensorErrorCode, SensorEvent, SensorKind, SensorState, SensorStatus,
     SensorStatuses, Zmod4510Update,
 };
 pub use store::MeasurementStore;

@@ -48,19 +48,15 @@
 //! ```
 
 use crate::units::{
-    Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Pascal, Ppb, Ppm, PulseCount, RadiationLevel,
-    RelativeHumidity,
+    Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Ohms, Pascal, Ppb, Ppm, PulseCount,
+    RadiationLevel, RelativeHumidity,
 };
 use rohi_time::MonotonicTimestamp;
 
 /// Sensors known to the measurement model.
 ///
 /// The model, the store and the `sensors` status service cover every variant,
-/// but `rohi-hal` ships drivers only for `Bmx280`,
-/// `Scd4x`, `Sds011` and
-/// `Microphone`.
-/// [`Zmod4510`](Self::Zmod4510), [`Ags3871`](Self::Ags3871) and
-/// [`RadSens`](Self::RadSens) have no driver here.
+/// independently of which drivers are present in a particular build.
 ///
 /// The declaration order is the stable [`index`](Self::index) order of
 /// [`SensorKind::ALL`].
@@ -88,11 +84,13 @@ pub enum SensorKind {
     Ags3871,
     /// RadSens radiation sensor.
     RadSens,
+    /// BME680 temperature, humidity, pressure and gas resistance sensor.
+    Bme680,
 }
 
 impl SensorKind {
     /// Number of supported sensors.
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
 
     /// All supported sensors.
     pub const ALL: [SensorKind; Self::COUNT] = [
@@ -103,6 +101,7 @@ impl SensorKind {
         SensorKind::Zmod4510,
         SensorKind::Ags3871,
         SensorKind::RadSens,
+        SensorKind::Bme680,
     ];
 
     /// Stable index of the sensor, suitable for fixed-size storage.
@@ -120,6 +119,7 @@ impl SensorKind {
             SensorKind::Zmod4510 => "zmod4510",
             SensorKind::Ags3871 => "ags3871",
             SensorKind::RadSens => "radsens",
+            SensorKind::Bme680 => "bme680",
         }
     }
 }
@@ -277,6 +277,21 @@ impl Bmx280Update {
     }
 }
 
+/// BME680 observation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bme680Update {
+    /// Temperature.
+    pub temperature: Celsius,
+    /// Relative humidity.
+    pub humidity: RelativeHumidity,
+    /// Pressure.
+    pub pressure: Pascal,
+    /// Gas resistance, or `None` when the gas reading is invalid or unavailable.
+    pub gas_resistance: Option<Ohms>,
+    /// Time of the observation.
+    pub timestamp: MonotonicTimestamp,
+}
+
 /// SCD4x observation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scd4xUpdate {
@@ -366,6 +381,8 @@ pub enum MeasurementUpdate {
     Ags3871(Ags3871Update),
     /// RadSens.
     RadSens(RadSensUpdate),
+    /// BME680.
+    Bme680(Bme680Update),
 }
 
 impl MeasurementUpdate {
@@ -379,6 +396,7 @@ impl MeasurementUpdate {
             MeasurementUpdate::Zmod4510(_) => SensorKind::Zmod4510,
             MeasurementUpdate::Ags3871(_) => SensorKind::Ags3871,
             MeasurementUpdate::RadSens(_) => SensorKind::RadSens,
+            MeasurementUpdate::Bme680(_) => SensorKind::Bme680,
         }
     }
 
@@ -392,6 +410,7 @@ impl MeasurementUpdate {
             MeasurementUpdate::Zmod4510(u) => u.timestamp,
             MeasurementUpdate::Ags3871(u) => u.timestamp,
             MeasurementUpdate::RadSens(u) => u.timestamp,
+            MeasurementUpdate::Bme680(u) => u.timestamp,
         }
     }
 }
@@ -428,6 +447,19 @@ mod tests {
 
     #[test]
     fn kind_indices_are_dense_and_match_all() {
+        assert_eq!(
+            SensorKind::ALL,
+            [
+                SensorKind::Bmx280,
+                SensorKind::Scd4x,
+                SensorKind::Sds011,
+                SensorKind::Microphone,
+                SensorKind::Zmod4510,
+                SensorKind::Ags3871,
+                SensorKind::RadSens,
+                SensorKind::Bme680
+            ]
+        );
         for (i, kind) in SensorKind::ALL.iter().enumerate() {
             assert_eq!(kind.index(), i);
         }

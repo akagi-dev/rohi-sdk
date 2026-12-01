@@ -202,6 +202,17 @@ fn unit(unit: Unit) -> pb::Unit {
         Unit::Decibels => pb::Unit::Decibels,
         Unit::MicrogramsPerCubicMeter => pb::Unit::MicrogramsPerCubicMeter,
         Unit::MicrosievertsPerHour => pb::Unit::MicrosievertsPerHour,
+        Unit::Ohms => pb::Unit::Ohms,
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn ohms_are_mapped_to_the_wire_unit() {
+        assert_eq!(unit(Unit::Ohms), pb::Unit::Ohms);
     }
 }
 

@@ -193,7 +193,7 @@
 //!
 //! | Limit | Value |
 //! |-------|-------|
-//! | status fields per service ([`MAX_FIELDS`]) | 20 |
+//! | status fields per service ([`MAX_FIELDS`]) | 21 |
 //! | fields per config section ([`MAX_CONFIG_FIELDS`]) | 16 |
 //! | mutations per patch ([`MAX_MUTATIONS`]) | 8 |
 //! | active issues per service ([`MAX_ISSUES`]) | 4 |
@@ -272,7 +272,7 @@ pub const MAX_SELECTIONS: usize = 2;
 /// Maximum number of variants of an enum.
 pub const MAX_ENUM_VARIANTS: usize = 9;
 /// Maximum number of status fields of a service.
-pub const MAX_FIELDS: usize = 20;
+pub const MAX_FIELDS: usize = 21;
 /// Maximum number of fields of a config section.
 pub const MAX_CONFIG_FIELDS: usize = 16;
 /// Maximum number of mutations in one patch.

@@ -91,12 +91,12 @@ const LIMITS: &[(&str, usize, &str)] = &[
     ),
     (
         "MAX_SCHEMA_FIELDS",
-        20,
+        21,
         "Maximum number of field descriptors in one schema response.",
     ),
     (
         "MAX_STATUS_FIELDS",
-        20,
+        21,
         "Maximum number of status values in one status response.",
     ),
     (

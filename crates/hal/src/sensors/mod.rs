@@ -17,7 +17,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 //! Sensor drivers publishing typed `rohi-sensors` observations.
 //!
-//! The Altruist Urban firmware (ESP32-C3 and ESP32-C6) runs all four drivers.
+//! The Altruist Urban firmware (ESP32-C3 and ESP32-C6) runs the BMx280,
+//! SCD4x, SDS011 and microphone drivers.
 //! Which sensors are present on which board and what is verified is in the
 //! support matrix, <https://rohi.akagi.dev/support/overview.html>; as of its
 //! last review no driver is recorded as verified on hardware. Each driver is
@@ -31,6 +32,7 @@
 //! | Sensor | Module | Bus | Cadence | Notes |
 //! |--------|--------|-----|---------|-------|
 //! | BMP280 / BME280 | [`bmx280`] | I²C `0x76` / `0x77` | 10 s | Temperature, pressure, humidity (BME280 only) |
+//! | BME680 | [`bme680`] | I²C `0x76` / `0x77` | 10 s | Temperature, pressure, humidity, optional gas resistance |
 //! | SCD40 / SCD41 | [`scd4x`] | I²C `0x62` | 5 s | CO₂, temperature, humidity |
 //! | SDS011 | [`sds011`] | UART, 9600 baud | duty cycle, at most 150 s by default | PM2.5, PM10, fan off between cycles, see [`sds011::Config::max_cadence_ms`] |
 //! | I²S microphone | [`noise`] | I²S | 5 s window | Noise level, dB SPL |
@@ -43,6 +45,7 @@
 //! status service are owned by
 //! [`rohi-sensors`](../../rohi_sensors/index.html).
 
+pub mod bme680;
 pub mod bmx280;
 pub mod noise;
 pub mod scd4x;
@@ -61,7 +64,7 @@ mod freshness {
     };
     use rohi_time::MonotonicTimestamp;
 
-    use super::{bmx280, noise, scd4x, sds011};
+    use super::{bme680, bmx280, noise, scd4x, sds011};
 
     /// The threshold must exceed the worst healthy cadence by at least this
     /// factor (numerator / denominator) to tolerate scheduling jitter.
@@ -79,6 +82,7 @@ mod freshness {
     #[test]
     fn default_thresholds_outlast_the_cadence_of_every_wp2_sensor() {
         assert_outlasts(SensorKind::Bmx280, bmx280::MEASUREMENT_INTERVAL_MS);
+        assert_outlasts(SensorKind::Bme680, bme680::MEASUREMENT_INTERVAL_MS);
         assert_outlasts(
             SensorKind::Scd4x,
             scd4x::MEASUREMENT_INTERVAL_MS + scd4x::MAX_READY_POLLS * scd4x::POLL_INTERVAL_MS,

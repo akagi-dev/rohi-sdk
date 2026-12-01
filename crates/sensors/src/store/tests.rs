@@ -20,8 +20,8 @@ use core::mem::size_of;
 use super::*;
 use crate::measurements::MeasurementState as MS;
 use crate::sensor::{
-    Ags3871Update, Bmx280Update, NoiseUpdate, RadSensUpdate, Scd4xUpdate, Sds011Update,
-    SensorStatus, Zmod4510Update,
+    Ags3871Update, Bme680Update, Bmx280Update, NoiseUpdate, RadSensUpdate, Scd4xUpdate,
+    Sds011Update, SensorStatus, Zmod4510Update,
 };
 use crate::units::*;
 
@@ -36,6 +36,16 @@ fn bme280(temperature: f32, at: u64) -> SensorEvent {
         Pascal(100_200.0),
         ts(at),
     )))
+}
+
+fn bme680(gas_resistance: Option<Ohms>, at: u64) -> SensorEvent {
+    SensorEvent::Measurements(MeasurementUpdate::Bme680(Bme680Update {
+        temperature: Celsius(23.0),
+        humidity: RelativeHumidity(48.0),
+        pressure: Pascal(100_400.0),
+        gas_resistance,
+        timestamp: ts(at),
+    }))
 }
 
 fn scd4x(temperature: f32, at: u64) -> SensorEvent {
@@ -89,6 +99,91 @@ fn basic_measurement_update() {
     let status = snap.sensor_statuses.get(SensorKind::Bmx280);
     assert_eq!(status.state, SensorState::Ready);
     assert_eq!(status.last_success_at, Some(ts(100)));
+}
+
+#[test]
+fn bme680_gas_validity_freshness_and_lifecycle() {
+    let mut store = MeasurementStore::new();
+    store.set_freshness_policy(SensorKind::Bme680, FreshnessPolicy::new(10));
+    store.apply(bme680(None, 90));
+    let first = store.snapshot(ts(90)).measurements.bme680.unwrap();
+    assert_eq!(first.gas_resistance, Measurement::unavailable());
+    assert_eq!(first.temperature, Measurement::valid(Celsius(23.0), ts(90)));
+    let event = bme680(Some(Ohms(42_000.0)), 100);
+    if let SensorEvent::Measurements(update) = event {
+        assert_eq!(update.sensor(), SensorKind::Bme680);
+        assert_eq!(update.timestamp(), ts(100));
+    }
+    store.apply(event);
+    let snap = store.snapshot(ts(100));
+    let group = snap.measurements.bme680.unwrap();
+    assert_eq!(
+        group.temperature,
+        Measurement::valid(Celsius(23.0), ts(100))
+    );
+    assert_eq!(
+        group.humidity,
+        Measurement::valid(RelativeHumidity(48.0), ts(100))
+    );
+    assert_eq!(
+        group.pressure,
+        Measurement::valid(Pascal(100_400.0), ts(100))
+    );
+    assert_eq!(
+        group.gas_resistance,
+        Measurement::valid(Ohms(42_000.0), ts(100))
+    );
+    assert_eq!(
+        snap.sensor_statuses.get(SensorKind::Bme680).state,
+        SensorState::Ready
+    );
+    assert_eq!(
+        store
+            .snapshot(ts(111))
+            .measurements
+            .bme680
+            .unwrap()
+            .gas_resistance
+            .state,
+        MS::Stale
+    );
+
+    store.apply(bme680(None, 120));
+    let group = store.snapshot(ts(120)).measurements.bme680.unwrap();
+    assert_eq!(group.gas_resistance, Measurement::unavailable());
+    assert_eq!(
+        group.pressure,
+        Measurement::valid(Pascal(100_400.0), ts(120))
+    );
+    store.apply(error(SensorKind::Bme680, SensorErrorCode::Bus, 121));
+    store.apply(state(SensorKind::Bme680, SensorState::Ready, 122));
+    assert_eq!(
+        store
+            .snapshot(ts(122))
+            .measurements
+            .bme680
+            .unwrap()
+            .gas_resistance,
+        Measurement::unavailable()
+    );
+
+    store.apply(bme680(Some(Ohms(35_000.0)), 130));
+    assert_eq!(
+        store
+            .snapshot(ts(130))
+            .measurements
+            .bme680
+            .unwrap()
+            .gas_resistance,
+        Measurement::valid(Ohms(35_000.0), ts(130))
+    );
+    store.apply(state(SensorKind::Bme680, SensorState::NotDetected, 140));
+    assert!(
+        !store
+            .snapshot(ts(140))
+            .measurements
+            .contains(SensorKind::Bme680)
+    );
 }
 
 #[test]
@@ -431,6 +526,7 @@ fn all_urban_sensors_can_be_represented() {
             timestamp: t,
         },
     )));
+    store.apply(bme680(Some(Ohms(42_000.0)), 1));
 
     let snap = store.snapshot(t);
     for sensor in SensorKind::ALL {
@@ -463,7 +559,9 @@ fn type_sizes_stay_bounded() {
     assert!(size_of::<Measurement<Celsius>>() <= 32);
     assert!(size_of::<SensorStatus>() <= 32);
     assert!(size_of::<SensorEvent>() <= 48);
-    assert!(size_of::<Measurements>() <= 576);
-    assert!(size_of::<MeasurementsSnapshot>() <= 768);
-    assert!(size_of::<MeasurementStore>() <= 800);
+    let bme680 = size_of::<Option<Bme680Measurements>>();
+    let status = size_of::<SensorStatus>();
+    assert!(size_of::<Measurements>() <= 576 + bme680);
+    assert!(size_of::<MeasurementsSnapshot>() <= 768 + bme680 + status);
+    assert!(size_of::<MeasurementStore>() <= 800 + bme680 + status + size_of::<FreshnessPolicy>());
 }

@@ -32,7 +32,7 @@
 //!
 //! # Overview
 //!
-//! This independent `no_std` application uses the Insight HAL and SCD4x driver.
+//! This independent `no_std` application uses the Insight HAL and SCD4x and BME680 drivers.
 //! The `esp32c6` feature enables the `altruist-insight-firmware` binary.
 //! There is no Wi-Fi/IP runtime, NTP, identity requirement or telemetry uplink.
 //!
@@ -48,12 +48,12 @@
 //! [`config::Configuration`] owns persistent logging overrides.
 //! [`runtime`] owns the sensor event queue and snapshot requests.
 //! [`control`] composes the existing sensors, logging and system services;
-//! [`sensor`] adds SCD41 lifecycle status without duplicating sensor state.
+//! [`sensor`] adds SCD41 and BME680 lifecycle status without duplicating sensor state.
 //!
 //! # Architecture and Integration
 //!
 //! ```text
-//! SCD41 -> sensor runner -> event queue -> measurement owner -> sensors status
+//! SCD41 / BME680 -> sensor runners -> event queue -> measurement owner -> sensors status
 //! BLE -> ControlHub -> Controller -> config / status / actions
 //! serial logger -> RAM log and tail -> logging diagnostics
 //! ```
@@ -74,7 +74,7 @@
 //! runner bounds I2C transactions and retries failures. BLE is open, without
 //! pairing or encryption. Logs are lost on reset; panic records remain in
 //! retained memory until reset policy expires them and appear in system status.
-//! Only SCD41 is supported; other Insight peripherals are not initialized.
+//! Other Insight peripherals are not initialized.
 //! Hardware operation and resource high-water marks are not verified.
 
 /// Persistent configuration and its runtime publication.
@@ -85,7 +85,7 @@ pub mod control;
 pub mod logging;
 /// Sensor events, the measurement owner and deferred reboot.
 pub mod runtime;
-/// SCD41 lifecycle status over the measurement owner's snapshot handle.
+/// Sensor lifecycle status over the measurement owner's snapshot handle.
 pub mod sensor;
 
 #[cfg(feature = "esp32c6")]

@@ -64,6 +64,7 @@ where
 pub struct Services<S: ConfigStorage + 'static> {
     sensors: SensorsService<'static, RawMutex>,
     scd41: crate::sensor::Scd41Service<'static>,
+    bme680: crate::sensor::Bme680Service<'static>,
     logging: logging::Service,
     system: SystemService<Platform<S>>,
 }
@@ -72,6 +73,7 @@ pub struct Services<S: ConfigStorage + 'static> {
 pub type StatusServices<S> = (
     &'static SensorsService<'static, RawMutex>,
     &'static crate::sensor::Scd41Service<'static>,
+    &'static crate::sensor::Bme680Service<'static>,
     &'static logging::Service,
     &'static SystemService<Platform<S>>,
 );
@@ -98,6 +100,7 @@ where
     let services: &'static Services<S> = slot.init(Services {
         sensors: SensorsService(runtime::measurements()),
         scd41: crate::sensor::Scd41Service(runtime::measurements()),
+        bme680: crate::sensor::Bme680Service(runtime::measurements()),
         logging: logging::LOGGING.service(),
         system: SystemService(platform),
     });
@@ -112,6 +115,7 @@ where
         Statuses::new((
             &services.sensors,
             &services.scd41,
+            &services.bme680,
             &services.logging,
             &services.system,
         )),
@@ -156,8 +160,8 @@ mod tests {
         assert_eq!(device.device_info().firmware, "altruist-insight");
         assert_eq!(device.config().section_count(), 1);
         let statuses = device.statuses();
-        assert_eq!(statuses.service_count(), 4);
-        for name in ["sensors", "scd41", "logging", "system"] {
+        assert_eq!(statuses.service_count(), 5);
+        for name in ["sensors", "scd41", "bme680", "logging", "system"] {
             assert!(statuses.contains(service_id(name)));
             assert!(statuses.schema(service_id(name)).is_some());
         }

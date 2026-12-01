@@ -36,13 +36,14 @@
 //!
 //! The [Insight schematic] (sheets 1 and 5) and [BOM] show the SCD41 and
 //! BME680 on the same nets, with R15 and R16 (4.7 kΩ) pulling SDA and SCL
-//! up to 3.3 V. The SCD41 address is 0x62, as used by the portable driver.
+//! up to 3.3 V. The schematic labels the SCD41 address 0x62 and the BME680
+//! address 0x76.
 //! ESP32-C6 routes I2C0 to these GPIOs through its GPIO matrix. This mapping
 //! has not been verified on hardware.
 //!
-//! Only the I2C bus is initialized. Display, BME680, MicroSD, LEDs and buttons
+//! Only the I2C bus is initialized here. Display, MicroSD, LEDs and buttons
 //! are not implemented here. The `firmwares/altruist-insight` package provides
-//! headless SCD41 sensing and BLE Control; it is not verified on hardware.
+//! headless SCD41 and BME680 sensing and BLE Control; it is not verified on hardware.
 //!
 //! Check the bring-up example with:
 //!
