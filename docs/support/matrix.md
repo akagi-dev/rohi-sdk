@@ -2,7 +2,7 @@
 
 # Support matrix
 
-Reviewed on 2026-11-12, schema version 1. The data is published as [`device-matrix.toml`](https://github.com/akagi-dev/rohi-sdk/blob/master/device-matrix.toml); how to read the statuses is explained in [Reading the matrix](overview.md).
+Reviewed on 2026-11-30, schema version 1. The data is published as [`device-matrix.toml`](https://github.com/akagi-dev/rohi-sdk/blob/master/device-matrix.toml); how to read the statuses is explained in [Reading the matrix](overview.md).
 
 ## Boards
 
@@ -10,20 +10,22 @@ Reviewed on 2026-11-12, schema version 1. The data is published as [`device-matr
 |-------|----------|------|--------------|----------|------------------------|
 | Altruist Urban | ES-ALTRUIST-URB-1, ESP32-C6-WROOM-1-N8 | esp32c6 | **supported** | ROHI altruist-urban (ROHI SDK)<br>altruist-firmware (other project) | upstream [airalab/hardware: Altruist Urban](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Urban) |
 | Altruist Urban (legacy) | legacy ESP32-C3 Urban | esp32c3 | **supported** | ROHI altruist-urban (ROHI SDK)<br>altruist-firmware (other project) | upstream [airalab/altruist-firmware README](https://github.com/airalab/altruist-firmware#readme) |
-| Altruist Insight | ESP32-C6 (airalab/hardware, Altruist/Insight) | esp32c6 | **other-firmware-only** | altruist-firmware (other project) | upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
+| Altruist Insight | ESP32-C6 (airalab/hardware, Altruist/Insight) | esp32c6 | **supported** | ROHI altruist-insight (ROHI SDK)<br>altruist-firmware (other project) | upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
 
 - **Altruist Urban** (esp32c6): Outdoor air-quality station: SDS011, BME280 and ICS-43434 microphone. The ROHI C6 pin map is taken from the upstream schematic and is not yet verified on hardware.
 - **Altruist Urban (legacy)** (esp32c3): Legacy ESP32-C3 variant of the Urban. The ROHI pin map is checked against the Urban pinout, but airalab/hardware documents only the ESP32-C6 board, so there is no upstream schematic for this variant.
-- **Altruist Insight** (esp32c6): Indoor station with a display and an SCD41 CO2 sensor. ROHI provides an ESP32-C6 board I²C interface but no Insight firmware or display driver; only the independent altruist-firmware targets it. The ROHI board mapping is not verified on hardware.
+- **Altruist Insight** (esp32c6): Indoor station with an SCD41 CO2 sensor. ROHI provides headless SCD41 sensing and open BLE Control without Wi-Fi/IP; display support is not implemented. Board mapping, sensing and BLE are not verified on hardware.
 
 ## Firmware
 
 | Firmware | Maintainer | Chips | Location |
 |----------|------------|-------|----------|
 | ROHI altruist-urban | ROHI SDK | esp32c3, esp32c6 | [`firmwares/altruist-urban`](https://github.com/akagi-dev/rohi-sdk/tree/master/firmwares/altruist-urban) |
+| ROHI altruist-insight | ROHI SDK | esp32c6 | [`firmwares/altruist-insight`](https://github.com/akagi-dev/rohi-sdk/tree/master/firmwares/altruist-insight) |
 | altruist-firmware | other project | esp32c3, esp32c6 | <https://github.com/airalab/altruist-firmware> |
 
 - **ROHI altruist-urban**: Rust firmware of this repository, selected per chip by the `esp32c3` / `esp32c6` feature.
+- **ROHI altruist-insight**: Headless ESP32-C6 firmware: SCD41 sensing, configuration, RAM diagnostics and system actions over open BLE Control; no Wi-Fi/IP runtime.
 - **altruist-firmware**: Independent PlatformIO firmware of the Altruist devices with its own feature set; ROHI has not assessed it and its claims are not ROHI support.
 
 ## Capabilities per board and firmware
@@ -255,16 +257,38 @@ Limitations of I²S microphone noise level:
 - Claimed by the altruist-firmware README; ROHI has not built or verified it.
 - Reports the level in dBA, a different metric from the unweighted dB SPL of ROHI; the values must not be compared.
 
-### Altruist Insight: no firmware targets this board (esp32c6)
+### Altruist Insight with ROHI altruist-insight (esp32c6)
 
 | Capability | Board part | Implementation | Integration | Host tests | Simulation | Target build | Hardware | Evidence |
 |------------|------------|----------------|-------------|------------|------------|--------------|----------|----------|
-| SCD40 / SCD41 CO2 | documented | implemented | not-integrated | passing | none | not-built | **not-verified** | source [scd4x.rs](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), test [scd4x tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), upstream [Insight SCD4x datasheet](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/Docs/Datasheets/CD_DS_SCD4x_Datasheet_D1.pdf), source [Insight C6 board module and I2C pin map](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal-esp/src/board/altruist_insight/mod.rs) |
+| SCD40 / SCD41 CO2 | documented | implemented | integrated | passing | none | not-built | **not-verified** | source [scd4x.rs](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), test [scd4x tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), upstream [Insight SCD4x datasheet](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/Docs/Datasheets/CD_DS_SCD4x_Datasheet_D1.pdf), source [Insight C6 board module and I2C pin map](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal-esp/src/board/altruist_insight/mod.rs), source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| BLE control plane | documented | implemented | integrated | none | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
+| Persistent configuration store | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [rohi-config-esp](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/config-esp), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| Persistent logging | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| System actions | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | Display | documented | not-implemented | not-integrated | none | none | not-built | **not-verified** | upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
 
 Limitations of SCD40 / SCD41 CO2:
 
-- The Insight board module exposes the I²C bus and the bring-up example uses the SCD4x driver, but no ROHI Insight firmware integrates it and no hardware test is recorded.
+- Uses the schematic-backed Insight I²C bus and shared SCD4x driver. No sensor acquisition or error-recovery run on physical Insight hardware is recorded.
+- Local ESP32-C6 check/build commands are documented; there is no dedicated Insight CI build yet.
+
+Limitations of BLE control plane:
+
+- Open BLE: no pairing, bonding, encryption or authentication. Nearby centrals can read diagnostics, change exposed settings and invoke system actions.
+- Advertising, reconnects and Control actions require physical Insight verification; suitable only for a trusted, supervised MVP environment.
+
+Limitations of Persistent configuration store:
+
+- Only the configuration sections composed by Insight are exposed; flash persistence has not been verified on a board.
+
+Limitations of Persistent logging:
+
+- RAM diagnostics only; no persistent flash log archive or MicroSD. Logs are lost on reboot.
+
+Limitations of System actions:
+
+- System information and actions are exposed over open BLE; reboot and reset behavior require on-device verification.
 
 Limitations of Display:
 
@@ -291,7 +315,7 @@ Limitations of Display:
 |----------|---------|---------|
 | Measure CO2 with Altruist Urban | **unsupported** | The Urban board carries no SCD4x. The firmware runs the SCD4x driver and would read a sensor wired to the I²C bus, but no wiring is documented upstream and nothing was verified. |
 | Measure environmental noise with ROHI | **partial** | The Urban microphone yields unweighted dB SPL from the nominal ICS-43434 sensitivity. There is no per-device calibration and no A-weighting, so it is not dBA and not comparable to a calibrated sound level meter. |
-| Run ROHI on Altruist Insight | **unsupported** | The ROHI SDK provides the Insight I²C board interface and SCD4x driver, but no Insight firmware or display driver exists and the board has not been verified on hardware. |
+| Run ROHI on Altruist Insight | **partial** | The headless altruist-insight firmware integrates SCD41 sensing and open BLE Control without Wi-Fi/IP. Display support is absent, and sensing, BLE advertising and actions are not verified on hardware. |
 | Build a water-quality monitor with existing ROHI firmware | **unsupported** | ROHI has no water-quality sensor driver (pH, turbidity, conductivity, temperature probes), no such board and no firmware. A new device would reuse the SDK services but needs all sensing work. |
 
 Still missing for "Measure CO2 with Altruist Urban":
@@ -308,7 +332,6 @@ Still missing for "Measure environmental noise with ROHI":
 Still missing for "Run ROHI on Altruist Insight":
 
 - Display driver
-- Insight firmware
 - Hardware verification
 
 Still missing for "Build a water-quality monitor with existing ROHI firmware":

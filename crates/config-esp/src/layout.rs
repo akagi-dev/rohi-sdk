@@ -202,6 +202,24 @@ mod tests {
     }
 
     #[test]
+    fn insight_has_compatible_config_and_no_flash_log_partition() {
+        let table = rows(include_str!(
+            "../../../firmwares/altruist-insight/partitions.csv"
+        ));
+        assert_eq!(table.len(), 2);
+        assert_eq!(table[0], (PARTITION_LABEL, "data", 0x1_0000, REGION_SIZE));
+        assert_eq!(table[1], ("factory", "app", 0x2_0000, 0x7E_0000));
+        assert!(table.iter().all(|row| row.0 != LOG_PARTITION_LABEL));
+        assert!(table[0].2 + table[0].3 <= table[1].2);
+        for row in &table {
+            assert_eq!(row.2 % SECTOR_SIZE, 0);
+            assert_eq!(row.3 % SECTOR_SIZE, 0);
+        }
+        assert_eq!(table[1].2 % 0x1_0000, 0);
+        assert_eq!(table[1].2 + table[1].3, 8 << 20);
+    }
+
+    #[test]
     fn the_esp32c3_log_follows_the_configuration_and_the_app_ends_the_flash() {
         let [c3, _] = chips();
         // No gap between the log and the app, and the app is what is left of
