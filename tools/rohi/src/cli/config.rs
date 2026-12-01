@@ -16,6 +16,11 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 //! `rohi config`: generic configuration, driven by the schemas of the device.
+//!
+//! JSON imports accept the former `control.tcp_access_mode`, `tcp_bind_address`
+//! and `tcp_port` names when the device advertises their `ws_*` replacements.
+//! Supplying both names for the same field is refused; exports use the current
+//! schema's names.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -354,6 +359,30 @@ fn read_document(path: &Path) -> Result<Map<String, Json>, CliError> {
     }
 }
 
+fn imported_name<'a>(
+    section: &str,
+    name: &'a str,
+    fields: &Map<String, Json>,
+    schema: &ConfigSchema,
+) -> Result<&'a str, CliError> {
+    let replacement = match (section, name) {
+        ("control", "tcp_access_mode") => "ws_access_mode",
+        ("control", "tcp_bind_address") => "ws_bind_address",
+        ("control", "tcp_port") => "ws_port",
+        _ => return Ok(name),
+    };
+    let advertised = |name| schema.fields.iter().any(|field| field.field.name == name);
+    if advertised(name) || !advertised(replacement) {
+        return Ok(name);
+    }
+    if fields.contains_key(replacement) {
+        return Err(CliError::File(format!(
+            "{section}.{name} and {section}.{replacement} name the same field; supply only {replacement}"
+        )));
+    }
+    Ok(replacement)
+}
+
 /// Compares the file with the device. Everything that can be checked
 /// without the device changing is checked here, before anything is stored.
 async fn plan<T: ClientTransport>(
@@ -395,10 +424,11 @@ async fn plan<T: ClientTransport>(
             }
             Json::Object(fields) => {
                 for (name, json) in fields {
+                    let name = imported_name(section, name, fields, &schema)?;
                     let config = schema
                         .fields
                         .iter()
-                        .find(|config| &config.field.name == name)
+                        .find(|config| config.field.name == name)
                         .ok_or_else(|| {
                             let names: Vec<&str> = schema
                                 .fields
@@ -462,7 +492,7 @@ async fn plan<T: ClientTransport>(
                                 (Was::Default, _) => '+',
                                 _ => '~',
                             },
-                            name: name.clone(),
+                            name: name.to_owned(),
                             text: match &was {
                                 Was::Default => describe(&now),
                                 _ => format!("{} -> {}", describe(&was), describe(&now)),
@@ -647,4 +677,95 @@ fn partial(
         pending: pending.iter().map(|plan| plan.section.clone()).collect(),
         source,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn schema(names: &[&str]) -> ConfigSchema {
+        ConfigSchema {
+            section: SectionInfo {
+                id: 1,
+                name: "control".into(),
+                version: 1,
+            },
+            fields: names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| ConfigField {
+                    field: FieldDescriptor {
+                        id: index as u32,
+                        name: (*name).into(),
+                        kind: ValueKind::String,
+                        unit: String::new(),
+                        variants: Vec::new(),
+                        variant_values: Vec::new(),
+                        selection: None,
+                    },
+                    writable: true,
+                    secret: false,
+                    optional: true,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn old_control_json_names_follow_the_advertised_websocket_fields() {
+        let fields = json!({
+            "tcp_access_mode": "protected",
+            "tcp_bind_address": "0.0.0.0",
+            "tcp_port": 9000
+        });
+        let fields = fields.as_object().unwrap();
+        let schema = schema(&["ws_access_mode", "ws_bind_address", "ws_port"]);
+        for (old, new) in [
+            ("tcp_access_mode", "ws_access_mode"),
+            ("tcp_bind_address", "ws_bind_address"),
+            ("tcp_port", "ws_port"),
+        ] {
+            assert_eq!(imported_name("control", old, fields, &schema).unwrap(), new);
+        }
+    }
+
+    #[test]
+    fn mixed_legacy_and_current_json_names_are_rejected_even_when_equal() {
+        for (old, new) in [
+            ("tcp_access_mode", "ws_access_mode"),
+            ("tcp_bind_address", "ws_bind_address"),
+            ("tcp_port", "ws_port"),
+        ] {
+            let fields =
+                Map::from_iter([(old.to_owned(), Json::Null), (new.to_owned(), Json::Null)]);
+            let error = imported_name("control", old, &fields, &schema(&[new])).unwrap_err();
+            assert!(matches!(error, CliError::File(_)));
+            assert!(error.to_string().contains("name the same field"));
+        }
+    }
+
+    #[test]
+    fn aliases_are_scoped_to_control_and_the_advertised_new_schema() {
+        let fields = Map::new();
+        for (section, names) in [
+            ("wireless", vec!["ws_port"]),
+            ("control", vec!["tcp_port"]),
+            ("control", vec!["tcp_port", "ws_port"]),
+            ("control", vec!["other"]),
+        ] {
+            assert_eq!(
+                imported_name(section, "tcp_port", &fields, &schema(&names)).unwrap(),
+                "tcp_port"
+            );
+        }
+        assert_eq!(
+            imported_name("control", "tcp_unknown", &fields, &schema(&["ws_unknown"])).unwrap(),
+            "tcp_unknown"
+        );
+        assert_eq!(
+            imported_name("control", "ws_port", &fields, &schema(&["ws_port"])).unwrap(),
+            "ws_port"
+        );
+    }
 }
