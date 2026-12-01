@@ -54,7 +54,7 @@
 //!            |                                    |
 //!   `esp` module (feature esp32c3 / esp32c6)   `host` module (feature std)
 //!   flash, radio, BLE, sensors, resources      file flash, simulated Wi-Fi, host IP,
-//!                                              TCP and BlueZ BLE control, simulated sensors
+//!                                              WebSocket and BlueZ BLE control, simulated sensors
 //! ```
 //!
 //! Without a chip feature only the portable part is built.

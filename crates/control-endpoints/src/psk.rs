@@ -15,7 +15,7 @@
 //  limitations under the License.
 //
 ///////////////////////////////////////////////////////////////////////////////
-//! The pre-shared key of the TCP endpoint: its private persisted section and its store.
+//! The pre-shared key of the WS endpoint: its private persisted section and its store.
 
 use minicbor::{CborLen, Decode, Encode};
 use rohi_config::ConfigSection;
@@ -28,30 +28,31 @@ pub const PSK_LEN: usize = 32;
 /// Size of the key fingerprint reported in the status, in bytes.
 const FINGERPRINT_LEN: usize = 8;
 
-/// The persisted pre-shared key of the TCP endpoint (configuration section
-/// `TcpPskSection`).
+/// The persisted pre-shared key of the WS endpoint (configuration section
+/// `WsPskSection`).
 ///
 /// It lives in the normal configuration store, so it has the A/B transactional writes of
-/// every section, and it is written only by `control.tcp_generate_psk` and removed by a factory reset.
+/// every section, and it is written only by `control.ws_generate_psk` and removed by a factory reset.
 /// It is not a managed config section: no config
 /// request reads, patches or resets it, and no status or log shows it. The memory it occupies
-/// is wiped when the value is dropped. CBOR: `[bytes(32)]`.
+/// is wiped when the value is dropped. CBOR: `[bytes(32)]`. The section ID stays that
+/// of the former `TcpPskSection`, preserving provisioned keys across the transport rename.
 #[derive(Clone, Encode, Decode, CborLen, ConfigSection)]
 #[cbor(array)]
-#[config(version = 1)]
-pub struct TcpPskSection {
+#[config(version = 1, id = 0xabb2_f1a2_d97f_9fe9)]
+pub struct WsPskSection {
     #[n(0)]
     #[cbor(with = "minicbor::bytes")]
     key: [u8; PSK_LEN],
 }
 
-impl Drop for TcpPskSection {
+impl Drop for WsPskSection {
     fn drop(&mut self) {
         self.key.zeroize();
     }
 }
 
-impl TcpPskSection {
+impl WsPskSection {
     /// The section for `key`.
     pub const fn new(key: [u8; PSK_LEN]) -> Self {
         Self { key }
@@ -73,7 +74,7 @@ pub enum PskStoreError {
 }
 
 /// Where the pre-shared key is kept. The firmware implements it over its configuration owner,
-/// which publishes the committed key to the TCP endpoint and records in the
+/// which publishes the committed key to the WS endpoint and records in the
 /// [`ControlAccess`](rohi_control::ControlAccess) that there is one (and that it changed) in the same step as the commit.
 #[allow(async_fn_in_trait)]
 pub trait PskStore {
@@ -82,7 +83,7 @@ pub trait PskStore {
 }
 
 /// The first bytes of a SHA-256 of `key` under a fixed domain: what the status shows instead of
-/// the key, so that an operator can tell which key a device holds (it is in the result of `tcp_generate_psk`, never in the status).
+/// the key, so that an operator can tell which key a device holds (it is in the result of `ws_generate_psk`, never in the status).
 ///
 /// ```
 /// use rohi_control_endpoints::fingerprint;
@@ -107,13 +108,17 @@ mod tests {
 
     #[test]
     fn the_section_encoding_is_stable() {
-        let section = TcpPskSection::new([0xab; 32]);
+        assert_eq!(
+            <WsPskSection as rohi_config::ConfigSection>::ID,
+            rohi_config::SectionId::from_name("TcpPskSection")
+        );
+        let section = WsPskSection::new([0xab; 32]);
         let mut buffer = [0u8; 64];
         let used = rohi_config::encode_to_slice(&section, &mut buffer).unwrap();
         // array(1), bytes(32), key.
         assert_eq!(&buffer[..3], [0x81, 0x58, 0x20]);
         assert_eq!(used, 35);
-        let back: TcpPskSection = rohi_config::decode_exact(&buffer[..used]).unwrap();
+        let back: WsPskSection = rohi_config::decode_exact(&buffer[..used]).unwrap();
         assert_eq!(back.key(), &[0xab; 32]);
     }
 }

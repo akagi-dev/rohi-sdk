@@ -1,6 +1,7 @@
 # Discovery & connection
 
-Commands that operate on a device first find it and open a Bluetooth LE link to it. This page covers how the device is chosen and what to check when that fails. No Wi-Fi or cloud connectivity is needed: the link is local BLE.
+Commands that operate on a device open a Bluetooth LE or WebSocket link. BLE discovery needs no Wi-Fi or cloud;
+WebSocket requires a reachable IP endpoint. This page covers device selection and connection troubleshooting.
 
 ```bash
 rohi scan                  # list nearby ROHI devices
@@ -24,11 +25,13 @@ export ROHI_DEVICE=ALTRUIST-URBAN-A12F
 ```
 
 The value may also be a URI, so the transport is explicit: `ble://ALTRUIST-URBAN-A12F`. Without a scheme the transport
-follows from the content: `host:port` is TCP, anything else is a Bluetooth name or ID. `tcp://HOST:PORT` connects to a device
-that serves the control protocol over a socket, today the [`std` Altruist Urban](../../guides/altruist-urban-std.md); a real
-device is reached over BLE.
+follows from the content: `host:port` is WebSocket, anything else is a Bluetooth name or ID. Prefer the explicit
+`ws://HOST:PORT/` form for Urban ESP32-C3/C6 or the [`std` Altruist Urban](../../guides/altruist-urban-std.md).
+The client library uses `WsLink`; the old `tcp://` transport is no longer supported.
+ESP defaults to private access: provision the key over BLE first, then pass `--psk-file`, see
+[Access and the WebSocket key](access.md). Hardware operation remains unverified.
 
-`--scan-timeout <SECONDS>` bounds the search for the device (or the connection to a TCP endpoint) and `--timeout <SECONDS>` the wait for each response. A scan
+`--scan-timeout <SECONDS>` bounds the search for the device (or the connection to a WebSocket endpoint) and `--timeout <SECONDS>` the wait for each response. A scan
 without `--device` keeps looking for a couple of seconds after the first device appears, so a second device can show up.
 
 ## Troubleshooting
@@ -41,4 +44,3 @@ without `--device` keeps looking for a couple of seconds after the first device 
 | `the device has no section …` / `NotFound` | the name is not one the device lists: `rohi config`, `rohi status`, `rohi action` |
 | a section shows fewer fields than expected | the tool is older than the firmware; rebuild `rohi` from the same revision |
 | `the device refused the request: permission denied` | the change needs an encrypted or authenticated link, see [Control plane](https://docs.rs/rohi-control) |
-

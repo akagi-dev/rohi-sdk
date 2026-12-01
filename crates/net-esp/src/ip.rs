@@ -23,7 +23,7 @@
 //! `static` and sizes itself; see [`EspWireless::wifi`](crate::EspWireless::wifi).
 //!
 //! TCP connections use a fixed pool of buffers inside [`NetResources`]. A
-//! connection holds one pool entry from `connect` until it is dropped; when
+//! connection holds one pool entry from `connect` or `accept` until it is dropped; when
 //! all entries are in use `connect` fails at once with
 //! [`NetError::NoSocketAvailable`]. UDP sockets use a second fixed pool the
 //! same way, see [`IpBackend::udp_socket`]. No `embassy-net` type is public.
@@ -40,7 +40,7 @@
 //!   `ConnectionReset`. `send_to` without a route is `NetworkUnavailable`.
 //!   `recv_from` returns `NetworkUnavailable` when the link or the address is
 //!   lost while waiting and skips datagrams larger than the buffer.
-//! * **Cancellation.** Dropping a pending `connect` aborts the socket and
+//! * **Cancellation.** Dropping a pending `connect` or `accept` aborts the socket and
 //!   frees its pool entry; dropping a connection aborts it.
 
 use core::cell::{Cell, UnsafeCell};
@@ -50,7 +50,7 @@ use embassy_futures::select::{Either, select};
 use embassy_net::dns::DnsQueryType;
 use embassy_net::tcp::{ConnectError, TcpSocket};
 use embassy_net::udp::{PacketMetadata, RecvError, SendError, UdpSocket as EmbassyUdpSocket};
-use embassy_net::{IpAddress, IpEndpoint, Stack, StackResources};
+use embassy_net::{IpAddress, IpEndpoint, IpListenEndpoint, Stack, StackResources};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embedded_io_async::{ErrorType, Read, Write};
@@ -352,6 +352,72 @@ impl<const TCP: usize, const RX: usize, const TX: usize, const UDP: usize, const
         udp: &'static UdpPool<UDP, UDP_BUF>,
     ) -> Self {
         Self { stack, tcp, udp }
+    }
+
+    /// Waits until the link and its IPv4 configuration are available.
+    ///
+    /// Cancellation is safe and reserves no socket or pool entry.
+    pub async fn wait_ready(&self) {
+        loop {
+            self.stack.wait_link_up().await;
+            self.stack.wait_config_up().await;
+            if self.is_ready() {
+                return;
+            }
+        }
+    }
+
+    /// Returns the current IPv4 address, or `None` while the interface is unavailable.
+    pub fn local_address(&self) -> Option<Ipv4Addr> {
+        if !self.is_ready() {
+            return None;
+        }
+        self.stack
+            .config_v4()
+            .map(|config| Ipv4Addr::from(config.address.address().octets()))
+    }
+
+    /// Accepts one incoming TCP connection using the existing bounded buffer pool.
+    ///
+    /// Callers must wait for readiness before calling this method. The listener binds
+    /// the specified local IPv4 address and nonzero port; an unspecified address
+    /// listens on every local address. It holds one pool entry while waiting.
+    /// Dropping the future aborts the socket and releases that entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NetError::NetworkUnavailable`] without an interface,
+    /// [`NetError::NoSocketAvailable`] when the pool is full, or
+    /// [`NetError::Backend`] for port zero, or [`NetError::ConnectionReset`]
+    /// when acceptance fails.
+    pub async fn accept(
+        &self,
+        address: Ipv4Addr,
+        port: u16,
+    ) -> Result<EspTcpConnection<'_, TCP, RX, TX>, NetError> {
+        if !self.is_ready() {
+            return Err(NetError::NetworkUnavailable);
+        }
+        if port == 0 {
+            return Err(NetError::Backend);
+        }
+        let entry = self.tcp.alloc().ok_or(NetError::NoSocketAvailable)?;
+        // SAFETY: first and only use of this entry, see `PoolEntry::buffers`.
+        let (rx, tx) = unsafe { entry.buffers() };
+        let socket = TcpSocket::new(self.stack, rx, tx);
+        let mut connection = EspTcpConnection {
+            socket,
+            _entry: entry,
+        };
+        connection
+            .socket
+            .accept(IpListenEndpoint {
+                addr: (!address.is_unspecified()).then_some(IpAddress::Ipv4(address)),
+                port,
+            })
+            .await
+            .map_err(|_| NetError::ConnectionReset)?;
+        Ok(connection)
     }
 }
 

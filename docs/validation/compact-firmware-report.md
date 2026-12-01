@@ -1,5 +1,10 @@
 # Compact firmware report (#73)
 
+This is a historical measurement report for #73 and its follow-ups, not a description of the current control transport.
+Issue #86 replaces raw TCP control with WebSocket on host and Urban ESP; use [Control protocol](../build/control-protocol.md)
+and [Resource budget](resource-budget.md) for the current transport and measurements. The TCP terminology below names
+the implementation that was measured at the time.
+
 Before and after of the change that made the Altruist Urban firmware smaller at compile time: optional LZ4 log compression
 and a 128 KiB log on the ESP32-C3, compile-time route and telemetry capacities, a signed packet built in one buffer, and
 transport-owned TCP security without signed control requests.

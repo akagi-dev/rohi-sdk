@@ -7,14 +7,14 @@ edition.workspace = true
 homepage.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Robonomics Open Hardware networking on a host OS: DNS, TCP and UDP backend for rohi-net, and a TCP acceptor for rohi-control-tcp"
+description = "Robonomics Open Hardware networking on a host OS: DNS, TCP and UDP backend for rohi-net, and a TCP acceptor for rohi-control-ws"
 
 [badges]
 maintenance = { status = "actively-developed" }
 
 [dependencies]
 rohi-net.workspace = true
-rohi-control-tcp.workspace = true
+rohi-control-ws.workspace = true
 embedded-io-async = { workspace = true, features = ["std"] }
 embedded-nal-async.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "io-util", "time", "sync", "macros"] }

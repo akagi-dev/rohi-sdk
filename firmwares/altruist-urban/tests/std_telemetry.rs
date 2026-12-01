@@ -24,7 +24,7 @@ mod common;
 
 use common::*;
 use rohi::model::{ActionAccess, FieldValue, Selection, Value};
-use rohi::{Device, TcpLink};
+use rohi::{Device, WsLink};
 use tempfile::TempDir;
 
 fn arg(field_id: u32, value: Value) -> FieldValue {
@@ -44,7 +44,7 @@ const OWNER: [u8; 32] = [
     0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
 ];
 
-async fn set_public(device: &mut Device<TcpLink>, index: u64, bits: &[usize]) {
+async fn set_public(device: &mut Device<WsLink>, index: u64, bits: &[usize]) {
     device
         .invoke_empty(
             "telemetry",

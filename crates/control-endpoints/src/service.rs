@@ -16,7 +16,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! The `control` service: the state of the control endpoints, and the pre-shared key of the TCP
+//! The `control` service: the state of the control endpoints, and the pre-shared key of the WS
 //! endpoint.
 
 use heapless::Vec;
@@ -34,10 +34,10 @@ use crate::psk::{PSK_LEN, PskStore, PskStoreError, fingerprint};
 pub mod control_field {
     /// Active BLE control connections.
     pub const BLE_SESSIONS: u32 = 1;
-    /// Active TCP control connections.
-    pub const TCP_SESSIONS: u32 = 2;
-    /// `disabled`, `running` or `failed`: the lifecycle of the TCP endpoint.
-    pub const TCP_STATE: u32 = 3;
+    /// Active WS control connections.
+    pub const WS_SESSIONS: u32 = 2;
+    /// `disabled`, `running` or `failed`: the lifecycle of the WS endpoint.
+    pub const WS_STATE: u32 = 3;
     /// Requests the control worker handled since boot.
     pub const REQUESTS: u32 = 4;
     /// Control and transport failures since boot.
@@ -47,10 +47,10 @@ pub mod control_field {
 /// Action ids of the `control` service.
 pub mod control_action {
     /// Generates a new pre-shared key, stores it and returns it.
-    pub const TCP_GENERATE_PSK: u32 = 1;
+    pub const WS_GENERATE_PSK: u32 = 1;
 }
 
-/// Result field ids of `control.tcp_generate_psk`.
+/// Result field ids of `control.ws_generate_psk`.
 pub mod psk_result {
     /// The new 32-byte key.
     pub const PSK: u32 = 1;
@@ -63,10 +63,10 @@ pub mod issue {
     use rohi_service::FIRST_SERVICE_ISSUE as BASE;
 
     /// An endpoint that the build has could not start or stopped with an error; the logs of its
-    /// transport (`control.tcp`, `control.ble`) say why.
+    /// transport (`control.ws`, `control.ble`) say why.
     pub const ENDPOINT_FAILED: u32 = BASE;
     /// A control path that needs no proof for privileged requests is available: the BLE endpoint,
-    /// or the TCP endpoint in `open` mode.
+    /// or the WS endpoint in `open` mode.
     pub const UNSECURED: u32 = BASE + 1;
 }
 
@@ -81,8 +81,8 @@ const STATES: &[EnumDescriptor] = &[EnumDescriptor::new(
 
 const SCHEMA: &[FieldDescriptor] = &[
     FieldDescriptor::new(control_field::BLE_SESSIONS, "ble_sessions", ValueKind::U64),
-    FieldDescriptor::new(control_field::TCP_SESSIONS, "tcp_sessions", ValueKind::U64),
-    FieldDescriptor::new(control_field::TCP_STATE, "tcp_state", ValueKind::Enum).with_enum(1),
+    FieldDescriptor::new(control_field::WS_SESSIONS, "ws_sessions", ValueKind::U64),
+    FieldDescriptor::new(control_field::WS_STATE, "ws_state", ValueKind::Enum).with_enum(1),
     FieldDescriptor::new(control_field::REQUESTS, "requests", ValueKind::U64),
     FieldDescriptor::new(control_field::ERRORS, "errors", ValueKind::U64),
 ];
@@ -101,11 +101,11 @@ impl Drop for Key {
     }
 }
 
-/// The `control` service: the one public face of the control endpoints, BLE and TCP together, and
-/// the pre-shared key of the TCP endpoint.
+/// The `control` service: the one public face of the control endpoints, BLE and WS together, and
+/// the pre-shared key of the WS endpoint.
 ///
-/// Status: the standard envelope plus exactly five fields: `ble_sessions`, `tcp_sessions`,
-/// `tcp_state` (`disabled`, `running`, `failed`), `requests` and `errors`. Settings are config,
+/// Status: the standard envelope plus exactly five fields: `ble_sessions`, `ws_sessions`,
+/// `ws_state` (`disabled`, `running`, `failed`), `requests` and `errors`. Settings are config,
 /// not status, so the access mode, the address, the port and whether a key exists are not shown.
 /// `requests` counts the requests the control worker decoded, including those the access policy
 /// refused; `errors` counts failures of the transports (framing, I/O, a handshake that did not
@@ -115,18 +115,18 @@ impl Drop for Key {
 /// running is `ok`, some failed and some running `degraded`, expected but none running `error`. An
 /// endpoint that the build does not have is no failure, and a platform announces its endpoints
 /// with [`ControlAccess::expect`]. Current conditions are issues: `endpoint_failed`, `unsecured`
-/// (a control path with no proof for privileged requests: BLE today, TCP in `open` mode). A missing
-/// TCP key is not an issue: an endpoint works without one, as its access mode says.
+/// (a control path with no proof for privileged requests: BLE today, WS in `open` mode). A missing
+/// WS key is not an issue: an endpoint works without one, as its access mode says.
 ///
-/// Action `tcp_generate_psk` ([`Provision`](ActionAccess::Provision),
+/// Action `ws_generate_psk` ([`Provision`](ActionAccess::Provision),
 /// [`secure_link`](ActionDescriptor::secure_link)) **generates** a new random 32-byte key, stores
-/// it, ends the TCP connections of the old key and returns the new one in the result. A client
+/// it, ends the WS connections of the old key and returns the new one in the result. A client
 /// never chooses the key and no action reads the current one: every call replaces it. The key is
 /// in no status, no config and no log. Because the device generates the key, no secret has to be
 /// sent to the device to provision it.
 ///
 /// On an open BLE link the action runs without link encryption: that is the accepted insecure
-/// state of this build (see the `unsecured` issue). Over TCP it needs the authenticated and
+/// state of this build (see the `unsecured` issue). Over WS it needs the authenticated and
 /// encrypted connection of the current key, in every access mode.
 ///
 /// The service reads the [`ControlAccess`] the transports and the policy publish into and never
@@ -146,7 +146,7 @@ impl Drop for Key {
 /// impl PskStore for Memory<'_> {
 ///     async fn store(&self, key: &[u8; PSK_LEN]) -> Result<(), PskStoreError> {
 ///         self.1.set(*key);
-///         self.0.set_tcp_psk(true);
+///         self.0.set_ws_psk(true);
 ///         Ok(())
 ///     }
 /// }
@@ -157,15 +157,15 @@ impl Drop for Key {
 /// }
 ///
 /// let access = ControlAccess::new(entropy);
-/// access.expect(Transport::Tcp);
-/// access.set_state(Transport::Tcp, EndpointState::Running);
+/// access.expect(Transport::Ws);
+/// access.set_state(Transport::Ws, EndpointState::Running);
 /// let service = ControlService::new(&access, Memory(&access, Cell::new([0; PSK_LEN])));
 /// assert_eq!(block_on(service.summary()).health, ServiceHealth::Ok);
-/// assert!(!access.tcp_psk_enrolled());
+/// assert!(!access.ws_psk_enrolled());
 ///
 /// let registry = (&service,);
 /// block_on(registry.invoke(service_id("control"), 1, &[])).unwrap();
-/// assert!(access.tcp_psk_enrolled());
+/// assert!(access.ws_psk_enrolled());
 /// ```
 #[derive(Service)]
 #[service(name = "control")]
@@ -197,21 +197,21 @@ impl<S: PskStore> Status for ControlService<'_, S> {
     }
 
     async fn issues(&self, out: &mut Vec<Issue, MAX_ISSUES>) {
-        let tcp = self.access.stats(Transport::Tcp);
+        let ws = self.access.stats(Transport::Ws);
         let ble = self.access.stats(Transport::Ble);
         let failed = |stats: &rohi_control::EndpointStats| {
             stats.expected && stats.state == EndpointState::Failed
         };
-        if failed(&tcp) || failed(&ble) {
+        if failed(&ws) || failed(&ble) {
             let _ = out.push(Issue {
                 severity: IssueSeverity::Error,
                 code: issue::ENDPOINT_FAILED,
                 age_ms: None,
             });
         }
-        let tcp_running = tcp.state == EndpointState::Running;
+        let ws_running = ws.state == EndpointState::Running;
         let ble_running = ble.state == EndpointState::Running;
-        if ble_running || (tcp_running && tcp.settings.mode == TransportAccessMode::Open) {
+        if ble_running || (ws_running && ws.settings.mode == TransportAccessMode::Open) {
             let _ = out.push(Issue {
                 severity: IssueSeverity::Warning,
                 code: issue::UNSECURED,
@@ -221,13 +221,13 @@ impl<S: PskStore> Status for ControlService<'_, S> {
     }
 
     async fn status(&self, out: &mut impl StatusWriter) -> Result<(), WriteError> {
-        let tcp = self.access.stats(Transport::Tcp);
+        let ws = self.access.stats(Transport::Ws);
         let ble = self.access.stats(Transport::Ble);
         out.u64(control_field::BLE_SESSIONS, ble.sessions.into())?;
-        out.u64(control_field::TCP_SESSIONS, tcp.sessions.into())?;
+        out.u64(control_field::WS_SESSIONS, ws.sessions.into())?;
         out.variant(
-            control_field::TCP_STATE,
-            match tcp.state {
+            control_field::WS_STATE,
+            match ws.state {
                 EndpointState::Disabled => 0,
                 EndpointState::Running => 1,
                 EndpointState::Failed => 2,
@@ -240,8 +240,8 @@ impl<S: PskStore> Status for ControlService<'_, S> {
 
 impl<S: PskStore> Action for ControlService<'_, S> {
     const ACTIONS: &'static [ActionDescriptor] = &[ActionDescriptor::new(
-        control_action::TCP_GENERATE_PSK,
-        "tcp_generate_psk",
+        control_action::WS_GENERATE_PSK,
+        "ws_generate_psk",
         ActionAccess::Provision,
     )
     .secure_link()
@@ -258,7 +258,7 @@ impl<S: PskStore> Action for ControlService<'_, S> {
         out: &mut impl ActionOutput,
     ) -> Result<(), ActionError> {
         match action {
-            control_action::TCP_GENERATE_PSK => {
+            control_action::WS_GENERATE_PSK => {
                 let mut key = Key([0; PSK_LEN]);
                 // A key of zeros is not a key anybody generated; no entropy fails closed.
                 if !self.access.fill_random(&mut key.0) || key.0.iter().all(|byte| *byte == 0) {
@@ -269,7 +269,7 @@ impl<S: PskStore> Action for ControlService<'_, S> {
                 let print = fingerprint(&key.0);
                 log::info!(
                     target: "control",
-                    "TCP key generated (fp={:02x}{:02x}{:02x}{:02x})",
+                    "WS key generated (fp={:02x}{:02x}{:02x}{:02x})",
                     print[0], print[1], print[2], print[3]
                 );
                 out.bytes(psk_result::PSK, &key.0)
@@ -284,13 +284,13 @@ impl<S: PskStore> Action for ControlService<'_, S> {
 #[cold]
 #[inline(never)]
 fn no_entropy() {
-    log::warn!(target: "control", "TCP key not generated: no random source");
+    log::warn!(target: "control", "WS key not generated: no random source");
 }
 
 #[cold]
 #[inline(never)]
 fn store_failed(error: PskStoreError) -> ActionError {
-    log::warn!(target: "control", "TCP key not stored (err={:?})", error);
+    log::warn!(target: "control", "WS key not stored (err={:?})", error);
     match error {
         PskStoreError::Unavailable => ActionError::Unavailable,
         PskStoreError::Internal => ActionError::Internal,
@@ -337,7 +337,7 @@ mod tests {
                 return Err(PskStoreError::Unavailable);
             }
             self.stored.set(Some(*key));
-            self.access.set_tcp_psk(true);
+            self.access.set_ws_psk(true);
             Ok(())
         }
     }
@@ -378,8 +378,8 @@ mod tests {
             names,
             [
                 "ble_sessions",
-                "tcp_sessions",
-                "tcp_state",
+                "ws_sessions",
+                "ws_state",
                 "requests",
                 "errors"
             ]
@@ -402,9 +402,9 @@ mod tests {
     #[test]
     fn the_status_has_those_five_fields_and_no_setting() {
         let access = ControlAccess::new(|_| false);
-        access.expect(Transport::Tcp);
-        access.set_state(Transport::Tcp, EndpointState::Running);
-        access.session_opened(Transport::Tcp);
+        access.expect(Transport::Ws);
+        access.set_state(Transport::Ws, EndpointState::Running);
+        access.session_opened(Transport::Ws);
         access.session_opened(Transport::Ble);
         access.session_opened(Transport::Ble);
         let memory = new_memory(&access);
@@ -413,8 +413,8 @@ mod tests {
         block_on(service.status(&mut out)).unwrap();
         assert_eq!(out.0.len(), 5);
         assert_eq!(out.get(control_field::BLE_SESSIONS), Some(&Value::U64(2)));
-        assert_eq!(out.get(control_field::TCP_SESSIONS), Some(&Value::U64(1)));
-        assert_eq!(out.get(control_field::TCP_STATE), Some(&Value::Enum(1)));
+        assert_eq!(out.get(control_field::WS_SESSIONS), Some(&Value::U64(1)));
+        assert_eq!(out.get(control_field::WS_STATE), Some(&Value::Enum(1)));
         assert_eq!(out.get(control_field::REQUESTS), Some(&Value::U64(0)));
         assert_eq!(out.get(control_field::ERRORS), Some(&Value::U64(0)));
     }
@@ -422,7 +422,7 @@ mod tests {
     #[test]
     fn errors_are_one_count_over_the_transports() {
         let access = ControlAccess::new(|_| false);
-        access.transport_error(Transport::Tcp, 4);
+        access.transport_error(Transport::Ws, 4);
         access.transport_error(Transport::Ble, 1);
         let memory = new_memory(&access);
         let mut out = Collect::default();
@@ -431,10 +431,10 @@ mod tests {
     }
 
     #[test]
-    fn tcp_state_does_not_depend_on_the_key_or_the_mode() {
+    fn ws_state_does_not_depend_on_the_key_or_the_mode() {
         let access = ControlAccess::new(|_| false);
-        access.expect(Transport::Tcp);
-        access.set_state(Transport::Tcp, EndpointState::Running);
+        access.expect(Transport::Ws);
+        access.set_state(Transport::Ws, EndpointState::Running);
         let memory = new_memory(&access);
         let service = ControlService::new(&access, &memory);
         for mode in [
@@ -443,25 +443,25 @@ mod tests {
             TransportAccessMode::Private,
         ] {
             for enrolled in [false, true] {
-                access.set_mode(Transport::Tcp, mode);
-                access.set_tcp_psk(enrolled);
+                access.set_mode(Transport::Ws, mode);
+                access.set_ws_psk(enrolled);
                 let mut out = Collect::default();
                 block_on(service.status(&mut out)).unwrap();
-                assert_eq!(out.get(control_field::TCP_STATE), Some(&Value::Enum(1)));
+                assert_eq!(out.get(control_field::WS_STATE), Some(&Value::Enum(1)));
                 assert_eq!(health(&access), ServiceHealth::Ok, "{mode:?} {enrolled}");
             }
         }
     }
 
     #[test]
-    fn a_build_without_tcp_reports_it_disabled() {
+    fn a_build_without_ws_reports_it_disabled() {
         let access = ControlAccess::new(|_| false);
         access.expect(Transport::Ble);
         access.set_state(Transport::Ble, EndpointState::Running);
         let memory = new_memory(&access);
         let mut out = Collect::default();
         block_on(ControlService::new(&access, &memory).status(&mut out)).unwrap();
-        assert_eq!(out.get(control_field::TCP_STATE), Some(&Value::Enum(0)));
+        assert_eq!(out.get(control_field::WS_STATE), Some(&Value::Enum(0)));
         // The absent endpoint is no failure.
         assert_eq!(health(&access), ServiceHealth::Ok);
     }
@@ -473,13 +473,13 @@ mod tests {
         // Nothing announced, or still starting: unknown.
         let access = ControlAccess::new(|_| false);
         assert_eq!(health(&access), ServiceHealth::Unknown);
-        access.expect(Transport::Tcp);
+        access.expect(Transport::Ws);
         assert_eq!(health(&access), ServiceHealth::Unknown);
 
-        // TCP only.
-        access.set_state(Transport::Tcp, Running);
+        // WS only.
+        access.set_state(Transport::Ws, Running);
         assert_eq!(health(&access), ServiceHealth::Ok);
-        access.set_state(Transport::Tcp, Failed);
+        access.set_state(Transport::Ws, Failed);
         assert_eq!(health(&access), ServiceHealth::Error);
 
         // BLE only.
@@ -492,36 +492,36 @@ mod tests {
 
         // Both.
         let access = ControlAccess::new(|_| false);
-        access.expect(Transport::Tcp);
+        access.expect(Transport::Ws);
         access.expect(Transport::Ble);
-        access.set_state(Transport::Tcp, Running);
+        access.set_state(Transport::Ws, Running);
         access.set_state(Transport::Ble, Running);
         assert_eq!(health(&access), ServiceHealth::Ok);
-        access.set_state(Transport::Tcp, Failed);
+        access.set_state(Transport::Ws, Failed);
         assert_eq!(health(&access), ServiceHealth::Degraded);
         access.set_state(Transport::Ble, Failed);
         assert_eq!(health(&access), ServiceHealth::Error);
 
         // Sessions, counters and past errors do not move it.
-        access.set_state(Transport::Tcp, Running);
+        access.set_state(Transport::Ws, Running);
         access.set_state(Transport::Ble, Running);
-        access.session_opened(Transport::Tcp);
-        access.transport_error(Transport::Tcp, 4);
+        access.session_opened(Transport::Ws);
+        access.transport_error(Transport::Ws, 4);
         assert_eq!(health(&access), ServiceHealth::Ok);
     }
 
     #[test]
     fn the_issues_name_current_conditions_and_fit_the_limit() {
-        // TCP only, protected, no key: working as configured, so no issue and a healthy service.
+        // WS only, protected, no key: working as configured, so no issue and a healthy service.
         let access = ControlAccess::new(|_| false);
-        access.expect(Transport::Tcp);
-        access.set_state(Transport::Tcp, EndpointState::Running);
-        assert!(!access.tcp_psk_enrolled());
+        access.expect(Transport::Ws);
+        access.set_state(Transport::Ws, EndpointState::Running);
+        assert!(!access.ws_psk_enrolled());
         assert!(issues(&access).is_empty());
         assert_eq!(health(&access), ServiceHealth::Ok);
-        access.set_tcp_psk(true);
+        access.set_ws_psk(true);
         assert!(issues(&access).is_empty());
-        access.set_mode(Transport::Tcp, TransportAccessMode::Open);
+        access.set_mode(Transport::Ws, TransportAccessMode::Open);
         assert_eq!(issues(&access), [issue::UNSECURED]);
 
         // BLE only: open by design, reported as a warning, not as a failure.
@@ -537,10 +537,10 @@ mod tests {
 
         // The worst combination stays inside the limit: one failed, the other open.
         let access = ControlAccess::new(|_| false);
-        access.expect(Transport::Tcp);
+        access.expect(Transport::Ws);
         access.expect(Transport::Ble);
-        access.set_mode(Transport::Tcp, TransportAccessMode::Open);
-        access.set_state(Transport::Tcp, EndpointState::Running);
+        access.set_mode(Transport::Ws, TransportAccessMode::Open);
+        access.set_state(Transport::Ws, EndpointState::Running);
         access.set_state(Transport::Ble, EndpointState::Failed);
         let all = issues(&access);
         assert_eq!(all, [issue::ENDPOINT_FAILED, issue::UNSECURED]);
@@ -548,11 +548,11 @@ mod tests {
     }
 
     #[test]
-    fn tcp_generate_psk_is_a_secure_link_provision_action_and_the_only_one() {
+    fn ws_generate_psk_is_a_secure_link_provision_action_and_the_only_one() {
         let actions = <ControlService<&Memory> as Action>::ACTIONS;
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].id, 1);
-        assert_eq!(actions[0].name, "tcp_generate_psk");
+        assert_eq!(actions[0].name, "ws_generate_psk");
         assert_eq!(actions[0].access, ActionAccess::Provision);
         assert!(actions[0].secure_link);
         assert!(actions[0].args.is_empty());
@@ -569,12 +569,12 @@ mod tests {
         let generate = || block_on(registry.invoke(id, 1, &[]));
         generate().unwrap();
         let first = memory.stored.get().unwrap();
-        let epoch = access.tcp_psk_epoch();
+        let epoch = access.ws_psk_epoch();
         generate().unwrap();
         let second = memory.stored.get().unwrap();
         assert_ne!(first, second);
-        assert_ne!(epoch, access.tcp_psk_epoch());
-        assert!(access.tcp_psk_enrolled());
+        assert_ne!(epoch, access.ws_psk_epoch());
+        assert!(access.ws_psk_enrolled());
     }
 
     #[test]
@@ -588,7 +588,7 @@ mod tests {
             block_on(registry.invoke(id, 1, &[])),
             Err(ActionError::Unavailable)
         );
-        assert!(!access.tcp_psk_enrolled());
+        assert!(!access.ws_psk_enrolled());
 
         let access = ControlAccess::new(counter);
         let memory = new_memory(&access);
@@ -598,7 +598,7 @@ mod tests {
             block_on((&service,).invoke(id, 1, &[])),
             Err(ActionError::Unavailable)
         );
-        assert!(!access.tcp_psk_enrolled());
+        assert!(!access.ws_psk_enrolled());
         assert_eq!(memory.stored.get(), None);
     }
 

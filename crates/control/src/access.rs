@@ -25,7 +25,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
 use crate::{AuthorizationPolicy, LinkSecurity, Privilege, Transport};
 
-/// What a TCP endpoint lets a client do without proof of the pre-shared key.
+/// What a WS endpoint lets a client do without proof of the pre-shared key.
 ///
 /// | Request | `Open` | `Protected` | `Private` |
 /// |---------|--------|-------------|-----------|
@@ -34,7 +34,7 @@ use crate::{AuthorizationPolicy, LinkSecurity, Privilege, Transport};
 /// | provision, no key | yes | no | no |
 /// | any request, after the handshake with the key | yes | yes | yes |
 ///
-/// "Proof" is the handshake of `rohi-control-tcp` with the pre-shared key: the transport reports
+/// "Proof" is the handshake of `rohi-control-ws` with the pre-shared key: the transport reports
 /// the link as encrypted and authenticated, and nothing in a request can raise that. In `Open` and
 /// `Protected` a plaintext connection is served next to the authenticated ones; `Private` serves
 /// authenticated connections only and never falls back to plaintext. Whether a key exists changes
@@ -43,7 +43,7 @@ use crate::{AuthorizationPolicy, LinkSecurity, Privilege, Transport};
 ///
 /// An action that is marked [`secure_link`](rohi_service::ActionDescriptor::secure_link) (the one
 /// that generates the pre-shared key) needs [`protects_secrets`](AuthorizationPolicy::protects_secrets)
-/// on top of this in every mode: an authenticated and encrypted connection on TCP. `Open` never
+/// on top of this in every mode: an authenticated and encrypted connection on WS. `Open` never
 /// makes a plaintext link eligible for a secret.
 ///
 /// BLE has no mode: in the current build the BLE endpoint is open, with no pairing and no link
@@ -59,7 +59,7 @@ pub enum TransportAccessMode {
 }
 
 impl TransportAccessMode {
-    /// The value of the `tcp_access_mode` config field.
+    /// The value of the `ws_access_mode` config field.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Open => "open",
@@ -91,15 +91,15 @@ pub enum EndpointState {
 pub struct EndpointSettings {
     /// What a client without proof may do.
     pub mode: TransportAccessMode,
-    /// The IPv4 address a TCP endpoint listens on; unused for BLE.
+    /// The IPv4 address a WS endpoint listens on; unused for BLE.
     pub address: [u8; 4],
-    /// The port a TCP endpoint listens on, 0 for any free one; unused for BLE.
+    /// The port a WS endpoint listens on, 0 for any free one; unused for BLE.
     pub port: u16,
 }
 
 impl EndpointSettings {
-    /// The defaults of the TCP endpoint: protected, loopback, port 9300.
-    pub const TCP: Self = Self {
+    /// The defaults of the WS endpoint: protected, loopback, port 9300.
+    pub const WS: Self = Self {
         mode: TransportAccessMode::Protected,
         address: [127, 0, 0, 1],
         port: 9300,
@@ -161,12 +161,12 @@ pub enum Availability {
     Failed,
 }
 
-const TCP: usize = 0;
+const WS: usize = 0;
 const BLE: usize = 1;
 
 fn index(transport: Transport) -> usize {
     match transport {
-        Transport::Tcp => TCP,
+        Transport::Ws => WS,
         Transport::Ble => BLE,
     }
 }
@@ -180,17 +180,17 @@ struct State {
 
 /// The access state shared by the [`Controller`](crate::Controller) (through
 /// [`AccessPolicy`]), the transports and the `control` service: the mode of
-/// the TCP endpoint, whether a pre-shared key of the TCP endpoint is provisioned, the state of the
+/// the WS endpoint, whether a pre-shared key of the WS endpoint is provisioned, the state of the
 /// endpoints and the counters.
 ///
-/// Defaults: TCP `Protected`, BLE `Open`, no pre-shared key, no endpoint expected. Nothing here
+/// Defaults: WS `Protected`, BLE `Open`, no pre-shared key, no endpoint expected. Nothing here
 /// touches storage: the owners of the configuration publish into it.
 ///
 /// ```
 /// use rohi_control::{ControlAccess, Transport, TransportAccessMode};
 ///
 /// let access = ControlAccess::new(|_| false);
-/// assert_eq!(access.mode(Transport::Tcp), TransportAccessMode::Protected);
+/// assert_eq!(access.mode(Transport::Ws), TransportAccessMode::Protected);
 /// assert_eq!(access.mode(Transport::Ble), TransportAccessMode::Open);
 /// // BLE has no mode: it is open whatever is asked.
 /// access.set_mode(Transport::Ble, TransportAccessMode::Private);
@@ -208,7 +208,7 @@ impl ControlAccess {
         Self {
             state: Mutex::new(RefCell::new(State {
                 stats: [
-                    EndpointStats::new(EndpointSettings::TCP),
+                    EndpointStats::new(EndpointSettings::WS),
                     EndpointStats::new(EndpointSettings::BLE),
                 ],
                 requests: 0,
@@ -227,32 +227,32 @@ impl ControlAccess {
     pub fn mode(&self, transport: Transport) -> TransportAccessMode {
         match transport {
             Transport::Ble => TransportAccessMode::Open,
-            Transport::Tcp => self.with(|state| state.stats[TCP].settings.mode),
+            Transport::Ws => self.with(|state| state.stats[WS].settings.mode),
         }
     }
 
-    /// Applies the mode of the TCP endpoint to the requests that follow. The BLE endpoint has
+    /// Applies the mode of the WS endpoint to the requests that follow. The BLE endpoint has
     /// no mode, so this does nothing for any other transport.
     pub fn set_mode(&self, transport: Transport, mode: TransportAccessMode) {
-        if transport == Transport::Tcp {
-            self.with(|state| state.stats[TCP].settings.mode = mode);
+        if transport == Transport::Ws {
+            self.with(|state| state.stats[WS].settings.mode = mode);
         }
     }
 
-    /// Whether a pre-shared key for the TCP endpoint is provisioned. The key itself never
-    /// enters this state: it is held by the platform and read by `rohi-control-tcp` only.
-    pub fn tcp_psk_enrolled(&self) -> bool {
+    /// Whether a pre-shared key for the WS endpoint is provisioned. The key itself never
+    /// enters this state: it is held by the platform and read by `rohi-control-ws` only.
+    pub fn ws_psk_enrolled(&self) -> bool {
         self.with(|state| state.psk_enrolled)
     }
 
     /// The generation of the pre-shared key: it changes every time the key is set or removed, so
-    /// a TCP connection that was authenticated with an older key can be told to end.
-    pub fn tcp_psk_epoch(&self) -> u32 {
+    /// a WS connection that was authenticated with an older key can be told to end.
+    pub fn ws_psk_epoch(&self) -> u32 {
         self.with(|state| state.psk_epoch)
     }
 
     /// Records that the pre-shared key was set (`true`), replaced or removed (`false`).
-    pub fn set_tcp_psk(&self, enrolled: bool) {
+    pub fn set_ws_psk(&self, enrolled: bool) {
         self.with(|state| {
             state.psk_enrolled = enrolled;
             state.psk_epoch = state.psk_epoch.wrapping_add(1);
@@ -260,7 +260,7 @@ impl ControlAccess {
     }
 
     /// Fills `dst` with unpredictable bytes from the random source the platform gave this state.
-    /// `false` when it has none, which makes a TCP handshake fail closed.
+    /// `false` when it has none, which makes a WS handshake fail closed.
     pub fn fill_random(&self, dst: &mut [u8]) -> bool {
         (self.entropy)(dst)
     }
@@ -388,8 +388,8 @@ impl ControlAccess {
 /// transport the request arrived on decides.
 ///
 /// It consumes only what the transport established, never a field of the request: `encrypted`
-/// and `authenticated` are set by the TCP handshake; an open BLE link sets neither. A transport the policy
-/// cannot identify is private and, being neither TCP nor BLE, needs an encrypted and
+/// and `authenticated` are set by the WS handshake; an open BLE link sets neither. A transport the policy
+/// cannot identify is private and, being neither WS nor BLE, needs an encrypted and
 /// authenticated link for every request.
 ///
 /// ```
@@ -400,21 +400,21 @@ impl ControlAccess {
 ///
 /// let access = ControlAccess::new(|_| false);
 /// let policy = AccessPolicy::new(&access);
-/// let tcp = LinkSecurity::new(Transport::Tcp);
+/// let ws = LinkSecurity::new(Transport::Ws);
 /// let ble = LinkSecurity::new(Transport::Ble);
-/// // TCP is protected by default, BLE is open.
-/// assert!(policy.allows(Privilege::Read, &tcp));
-/// assert!(!policy.allows(Privilege::Mutate, &tcp));
+/// // WS is protected by default, BLE is open.
+/// assert!(policy.allows(Privilege::Read, &ws));
+/// assert!(!policy.allows(Privilege::Mutate, &ws));
 /// assert!(policy.allows(Privilege::Mutate, &ble));
 /// // A private endpoint refuses even a read without proof.
-/// access.set_mode(Transport::Tcp, TransportAccessMode::Private);
-/// assert!(!policy.allows(Privilege::Read, &tcp));
+/// access.set_mode(Transport::Ws, TransportAccessMode::Private);
+/// assert!(!policy.allows(Privilege::Read, &ws));
 /// // What an action that carries transport keys wants on top of that, in every mode.
 /// // BLE is open in this build, so it is the one place a secret action may run without encryption.
 /// assert!(policy.protects_secrets(&ble));
-/// let secure = LinkSecurity { encrypted: true, authenticated: true, ..tcp };
+/// let secure = LinkSecurity { encrypted: true, authenticated: true, ..ws };
 /// assert!(policy.allows(Privilege::Provision, &secure) && policy.protects_secrets(&secure));
-/// assert!(!policy.protects_secrets(&LinkSecurity { encrypted: true, ..tcp }));
+/// assert!(!policy.protects_secrets(&LinkSecurity { encrypted: true, ..ws }));
 /// ```
 #[derive(Clone, Copy)]
 pub struct AccessPolicy<'a>(&'a ControlAccess);
@@ -435,9 +435,9 @@ impl<'a> AccessPolicy<'a> {
         match link.transport {
             // Open BLE: the policy hook where a restricted mode can return later.
             Transport::Ble => true,
-            Transport::Tcp => {
+            Transport::Ws => {
                 proven
-                    || match self.0.mode(Transport::Tcp) {
+                    || match self.0.mode(Transport::Ws) {
                         TransportAccessMode::Open => true,
                         TransportAccessMode::Protected => privilege == Privilege::Read,
                         TransportAccessMode::Private => false,
@@ -456,13 +456,13 @@ impl AuthorizationPolicy for AccessPolicy<'_> {
         match link.transport {
             // The accepted insecure state of this phase: an open BLE link carries secrets.
             Transport::Ble => true,
-            Transport::Tcp => link.encrypted && link.authenticated,
+            Transport::Ws => link.encrypted && link.authenticated,
         }
     }
 
     fn denial_reason(&self, _privilege: Privilege, link: &LinkSecurity) -> Option<&'static str> {
         Some(match link.transport {
-            _ if !self.0.tcp_psk_enrolled() && link.transport == Transport::Tcp => "no_psk",
+            _ if !self.0.ws_psk_enrolled() && link.transport == Transport::Ws => "no_psk",
             _ => "encryption_required",
         })
     }

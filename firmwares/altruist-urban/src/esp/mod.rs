@@ -48,3 +48,5 @@ pub mod resources;
 pub mod sensors;
 pub mod store;
 pub mod time;
+#[cfg(not(feature = "no-ws"))]
+pub mod ws;

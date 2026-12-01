@@ -10,14 +10,14 @@ this page is an overview.
 | Configuration | typed sections in a power-fail-safe store; only the user's overrides are persisted: [Configuration store](https://docs.rs/rohi-config) |
 | Networking | Wi-Fi station, DNS and TCP: [Networking](https://docs.rs/rohi-net) |
 | Services | config, status and actions of every module, discovered by name: [Service pipeline](https://docs.rs/rohi-service) |
-| Control | local BLE control plane and the `rohi` desktop client, without pairing: [Control plane](https://docs.rs/rohi-control) |
+| Control | open BLE and PSK-secured WebSocket (`ws://`) control on Urban ESP and host, with the `rohi` desktop client; WebSocket hardware scenarios remain unverified: [Control protocol](../build/control-protocol.md) |
 | Telemetry, time, identity, location | [Telemetry](https://docs.rs/rohi-connectivity), [Time](https://docs.rs/rohi-time), [Identity](https://docs.rs/rohi-identity), [Location](https://docs.rs/rohi-location) |
 | Logging | persistent, rotated, compressed device log in internal flash, read with `rohi logs`; SD backend not implemented: [Device log](../use/desktop/logs.md), [Logging](https://docs.rs/rohi-logging) |
 | Hardware validation | host tests and CI builds for both chips; hardware results are mostly **not yet recorded**: [Hardware testing](../validation/hardware-testing.md) |
 
 ## Not available
 
-- A mobile application, other control transports and firmware distribution infrastructure: planned, see
+- A mobile application and additional control transports: planned, see
   [One App. Any Firmware.](one-app-any-firmware.md#implemented-and-planned).
 - Support for other boards. Adding one is described in [Add or support a board](../guides/add-board.md).
 

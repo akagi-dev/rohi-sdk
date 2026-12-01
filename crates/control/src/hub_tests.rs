@@ -87,7 +87,7 @@ fn a_request_goes_through_the_one_worker_and_the_response_comes_back() {
     let access = ControlAccess::new(|_| false);
     let hub = ControlHub::<2>::with_access(&access);
     let controller = controller();
-    let session = hub.open_session(Transport::Tcp).unwrap();
+    let session = hub.open_session(Transport::Ws).unwrap();
     let reply = run(&hub, &controller, exchange(&hub, session, 5, info()));
     assert!(matches!(reply, Ok(Reply::GetInfo(_))));
     // The slot is free again for the next request.
@@ -100,31 +100,31 @@ fn sessions_are_unique_across_transports_and_bounded() {
     let access = ControlAccess::new(|_| false);
     let hub = ControlHub::<1>::with_access(&access);
     let ble = hub.open_session(Transport::Ble).unwrap();
-    let tcp = hub.open_session(Transport::Tcp).unwrap();
-    assert_ne!(ble, tcp);
+    let ws = hub.open_session(Transport::Ws).unwrap();
+    assert_ne!(ble, ws);
     assert_eq!(access.stats(Transport::Ble).sessions, 1);
-    assert_eq!(access.stats(Transport::Tcp).sessions, 1);
+    assert_eq!(access.stats(Transport::Ws).sessions, 1);
     let more: std::vec::Vec<_> = (0..crate::MAX_SESSIONS)
-        .map(|_| hub.open_session(Transport::Tcp))
+        .map(|_| hub.open_session(Transport::Ws))
         .collect();
     assert!(more.iter().any(|session| session == &Err(Busy::Busy)));
     let controller = controller();
-    run(&hub, &controller, hub.close_session(tcp));
+    run(&hub, &controller, hub.close_session(ws));
     assert_eq!(
-        access.stats(Transport::Tcp).sessions as usize,
+        access.stats(Transport::Ws).sessions as usize,
         more.iter().filter(|s| s.is_ok()).count()
     );
     // A closed session is gone and its identity is never reused.
-    assert_eq!(hub.request(tcp).err(), Some(Busy::Closed));
-    let fresh = hub.open_session(Transport::Tcp).unwrap();
-    assert_ne!(fresh, tcp);
+    assert_eq!(hub.request(ws).err(), Some(Busy::Closed));
+    let fresh = hub.open_session(Transport::Ws).unwrap();
+    assert_ne!(fresh, ws);
 }
 
 #[test]
 fn a_connection_has_one_request_in_flight_and_the_slots_are_bounded() {
     let access = ControlAccess::new(|_| false);
     let hub = ControlHub::<1>::with_access(&access);
-    let first = hub.open_session(Transport::Tcp).unwrap();
+    let first = hub.open_session(Transport::Ws).unwrap();
     let second = hub.open_session(Transport::Ble).unwrap();
     let held = hub.request(first).unwrap();
     assert_eq!(hub.request(first).err(), Some(Busy::Busy));
@@ -159,7 +159,7 @@ fn an_abandoned_request_is_not_executed_and_its_slot_comes_back_wiped() {
     let access = ControlAccess::new(|_| false);
     let hub = ControlHub::<1>::with_access(&access);
     let controller = controller();
-    let session = hub.open_session(Transport::Tcp).unwrap();
+    let session = hub.open_session(Transport::Ws).unwrap();
     {
         let mut reservation = hub.request(session).unwrap();
         let bytes = request(9, info());
@@ -190,7 +190,7 @@ fn a_session_that_ended_before_its_request_ran_gets_no_execution() {
     let access = ControlAccess::new(|_| false);
     let hub = ControlHub::<1>::with_access(&access);
     let controller = controller();
-    let session = hub.open_session(Transport::Tcp).unwrap();
+    let session = hub.open_session(Transport::Ws).unwrap();
     let mut reservation = hub.request(session).unwrap();
     let bytes = request(3, mutation());
     reservation.buffer()[..bytes.len()].copy_from_slice(&bytes);
@@ -199,7 +199,7 @@ fn a_session_that_ended_before_its_request_ran_gets_no_execution() {
         assert!(poll_once(submit.as_mut()).is_pending());
         block_on(hub.close_session(session));
     }
-    let other = hub.open_session(Transport::Tcp).unwrap();
+    let other = hub.open_session(Transport::Ws).unwrap();
     let reply = run(&hub, &controller, async {
         loop {
             if hub.request(other).is_ok() {
@@ -227,20 +227,20 @@ fn serve<B: crate::ControlBackend, P: crate::AuthorizationPolicy, T>(
 // the worker gets to it. Returns whether the response is empty and whether the export ran.
 fn queued_export(rotate: bool) -> (bool, bool) {
     let access = ControlAccess::new(|_| false);
-    access.set_tcp_psk(true);
+    access.set_ws_psk(true);
     let hub = ControlHub::<4>::with_access(&access);
     let files = crate::tests::files();
     let controller = crate::tests::files_controller(&files);
-    let connection = hub.connect(Transport::Tcp).unwrap();
+    let connection = hub.connect(Transport::Ws).unwrap();
     connection.set_link(true, true);
-    connection.set_epoch(access.tcp_psk_epoch());
+    connection.set_epoch(access.ws_psk_epoch());
     let mut reservation = connection.request().unwrap();
     let bytes = request(7, crate::tests::export(1));
     reservation.buffer()[..bytes.len()].copy_from_slice(&bytes);
     let mut submit = core::pin::pin!(reservation.submit(bytes.len()));
     assert!(poll_once(submit.as_mut()).is_pending());
     if rotate {
-        access.set_tcp_psk(true);
+        access.set_ws_psk(true);
     }
     let empty = serve(&hub, &controller, async { submit.await.bytes().is_empty() });
     (empty, files.open.get())
@@ -259,7 +259,7 @@ fn a_request_of_a_session_with_no_key_epoch_is_not_affected_by_rotation() {
     let hub = ControlHub::<4>::with_access(&access);
     let controller = controller();
     let session = hub.open_session(Transport::Ble).unwrap();
-    access.set_tcp_psk(true);
+    access.set_ws_psk(true);
     let reply = run(&hub, &controller, exchange(&hub, session, 1, info()));
     assert!(matches!(reply, Ok(Reply::GetInfo(_))));
 }

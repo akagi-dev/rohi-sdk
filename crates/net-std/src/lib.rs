@@ -28,7 +28,7 @@
 //! TCP and UDP sockets of the host, so the application can reach `localhost`,
 //! containers and local development services. [`TcpAcceptor`] is the listening
 //! side for the control transport of
-//! [`rohi-control-tcp`](rohi_control_tcp).
+//! [`rohi-control-ws`](rohi_control_ws).
 //!
 //! The crate is useful to any ROHI application under `std`, not only to
 //! the Altruist Urban. It contains no application logic and no simulation:
@@ -79,7 +79,7 @@
 //! | Concept | Meaning |
 //! |---------|---------|
 //! | [`NativeIp`] | The [`IpBackend`](rohi_net::IpBackend) over host sockets, with the bounded pool of the portable contract |
-//! | [`TcpAcceptor`] | A listening socket yielding clients to [`ControlTcp`](rohi_control_tcp::ControlTcp) |
+//! | [`TcpAcceptor`] | A listening socket yielding clients to [`ControlWs`](rohi_control_ws::ControlWs) |
 //! | [`runtime`] | The one reactor thread behind every host socket of the process |
 //!
 //! **Embassy stays the runtime.** Application tasks run on the Embassy executor.
@@ -103,7 +103,7 @@
 //!        ▼
 //!   NativeIp ──► system resolver, tokio sockets ──► reactor thread `rohi-io`
 //!
-//! ControlTcp (rohi-control-tcp) ◄── TcpAcceptor ◄── TcpListener
+//! ControlWs (rohi-control-ws) ◄── TcpAcceptor ◄── TcpListener
 //! ```
 //!
 //! * The Altruist Urban composes it in `firmwares/altruist-urban/src/host`.

@@ -22,7 +22,7 @@ Options:
 
 Target:
   -D, --device <DEVICE>
-          Target device: advertised name, ID, or a unique prefix or suffix of either; or a URI such as ble://NAME or tcp://HOST:PORT. Without it the only device found is used, or you choose among several
+          Target device: advertised name, ID, or a unique prefix or suffix of either; or a URI such as ble://NAME or ws://HOST:PORT. Without it the only device found is used, or you choose among several
           
           [env: ROHI_DEVICE=]
 
@@ -48,12 +48,12 @@ Output:
 
 Connection:
       --scan-timeout <SECONDS>
-          How long to search for the target device, or to connect to a TCP endpoint
+          How long to search for the target device, or to connect to a WebSocket endpoint
           
           [default: 10]
 
       --psk-file <FILE>
-          File with the pre-shared key of a TCP endpoint (64 hex characters). With it `rohi` completes the handshake and encrypts every request: the way to change or provision a `protected` endpoint, and the only way into a `private` one. Without it requests are plaintext, which a `protected` endpoint answers for reads only. Never put the key itself on the command line
+          File with the pre-shared key of a WebSocket endpoint (64 hex characters). With it `rohi` completes the handshake and encrypts every request: the way to change or provision a `protected` endpoint, and the only way into a `private` one. Without it requests are plaintext, which a `protected` endpoint answers for reads only. Never put the key itself on the command line
           
           [env: ROHI_PSK_FILE=]
 

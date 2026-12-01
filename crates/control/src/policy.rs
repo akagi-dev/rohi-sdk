@@ -44,14 +44,15 @@ impl Privilege {
     }
 }
 
-/// The kind of transport a connection belongs to. TCP has an access mode, BLE is open, see
+/// The kind of transport a connection belongs to. WS has an access mode, BLE is open, see
 /// [`TransportAccessMode`](crate::TransportAccessMode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Transport {
     /// A BLE central.
-    Ble,
-    /// A TCP client.
-    Tcp,
+    Ble = 0,
+    /// A WS client.
+    Ws = 1,
 }
 
 /// Security properties of the link a request arrived on, as reported by the
@@ -88,7 +89,7 @@ impl LinkSecurity {
 ///
 /// The transport only reports link properties; this is the single place
 /// where they become authorization decisions. The properties are the ones a
-/// trusted transport established (an encrypted BLE link, a TCP connection that completed
+/// trusted transport established (an encrypted BLE link, a WS connection that completed
 /// its handshake): nothing in a request can raise them. Secret-carrying actions use the
 /// same mechanism.
 ///
@@ -98,11 +99,11 @@ impl LinkSecurity {
 ///     Transport,
 /// };
 ///
-/// let encrypted = LinkSecurity { encrypted: true, ..LinkSecurity::new(Transport::Tcp) };
+/// let encrypted = LinkSecurity { encrypted: true, ..LinkSecurity::new(Transport::Ws) };
 /// assert!(RequireEncryption.allows(Privilege::Mutate, &encrypted));
 /// assert!(!RequireAuthenticated.allows(Privilege::Mutate, &encrypted));
 /// // Reads are open under both.
-/// assert!(RequireAuthenticated.allows(Privilege::Read, &LinkSecurity::new(Transport::Tcp)));
+/// assert!(RequireAuthenticated.allows(Privilege::Read, &LinkSecurity::new(Transport::Ws)));
 /// ```
 pub trait AuthorizationPolicy {
     /// `true` when the operation is allowed.

@@ -83,7 +83,7 @@ The firmware starts a Wi-Fi station through [`rohi-net`](https://docs.rs/rohi-ne
 applied live and it connects automatically (and reconnects with bounded backoff); otherwise the state stays `NotConfigured`.
 Wi-Fi can be provisioned over BLE with the `rohi` tool, see below.
 
-## Control plane (BLE)
+## Control plane (BLE and WebSocket)
 
 The firmware advertises the ROHI Control Service (device name `ALTRUIST-URBAN-XXXX`, the last two MAC bytes, unless the `ble_name` field of the `wireless` section sets one, read at start, so a change applies after a reboot) and serves a bounded protobuf
 control protocol over BLE: device information, capabilities, sensors, typed configuration and the `wireless` service (Wi-Fi status and the `wifi_scan`, `wifi_reconnect` and
@@ -100,10 +100,19 @@ cargo run -p rohi -- config wireless wifi_ssid=<SSID> wifi_password=-   # asks f
 
 See [Control plane (BLE)](https://docs.rs/rohi-control) for the protocol, framing, limits and the `rohi` command line.
 
+WebSocket control is enabled by default on both Urban chips; add `--features no-ws` to opt out. It listens after Wi-Fi/IP
+is available, defaults to private access on `0.0.0.0:9300`, and shares the existing BLE control worker and TCP buffer pool.
+Generate the device's key over BLE with `rohi action control ws_generate_psk`, save it privately, then connect with
+`rohi -D ws://DEVICE:9300/ --psk-file ws.key status`. The generic action result prints the secret: do not log it.
+See [Access and the WebSocket key](../../docs/use/desktop/access.md) for provisioning and recovery, and
+[Browser access](../../docs/build/control-protocol.md#browser-access) for exact Origin allowlisting
+(`ROHI_WS_ORIGIN` at build time), mixed-content/WSS deployment and cryptographic limitations.
+Both chip configurations compile; the eight WebSocket scenarios are **not verified on hardware**.
+
 ## Resource budget
 
 The static RAM budget of the wireless stack (wireless heap, IP stack sockets and TCP buffers, BLE queues) is defined in one
-place, [`src/resources.rs`](src/resources.rs), with the rationale and exhaustion behaviour of every constant. See
+place, [`src/esp/resources.rs`](src/esp/resources.rs), with the rationale and exhaustion behaviour of every constant. See
 [Resource limits](https://docs.rs/rohi-sdk/latest/rohi_sdk/memory/index.html).
 
 ## Source layout
@@ -115,7 +124,7 @@ The crate is the portable application of the Altruist Urban plus, with a chip fe
 | `src/{config,bindings,control,net,telemetry,connectivity,time,identity,location,reboot}.rs`, `src/tasks/` | the portable application: configuration owner and bindings, control device, Wi-Fi manager, telemetry, NTP time, identity, location, measurement store |
 | `src/esp/` (features `esp32c3` / `esp32c6`) | the ESP platform: flash, radio, BLE, sensors, resource budget (`resources.rs`) and the Embassy tasks around the portable owners |
 | `src/bin/firmware.rs` | the ESP entry point (binary `altruist-urban-firmware`) (requires a chip feature) |
-| `src/host/` (feature `std`) | the host platform: composition root, arguments, TCP and BLE control tasks, simulated sensors; entry point `src/bin/main.rs` (binary `altruist-urban`) |
+| `src/host/` (feature `std`) | the host platform: composition root, arguments, WebSocket and BLE control tasks, simulated sensors; entry point `src/bin/main.rs` (binary `altruist-urban`) |
 
-Without a platform feature only the portable part is built; the `std` platform (`cargo run -p altruist-urban --bin altruist-urban --features std,std-tcp,sensor-simulator`, see [the guide](../../docs/guides/altruist-urban-std.md)) runs it on
+Without a platform feature only the portable part is built; the `std` platform (`cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator`, see [the guide](../../docs/guides/altruist-urban-std.md)) runs it on
 a native platform. `cargo check-esp32c3` / `cargo check-esp32c6` build the ESP firmware as before.

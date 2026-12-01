@@ -18,7 +18,7 @@ use it without a firmware-specific integration.
     │            described by schemas the device publishes
  Protocol        request/response messages (protobuf), one schema, bounded sizes
     │
- Transport       moves bytes: BLE today (GATT), others possible
+ Transport       moves bytes: BLE (GATT) or WebSocket over IP
     │
  Application     rohi desktop · mobile app (planned) · your client
 ```
@@ -37,29 +37,29 @@ use it without a firmware-specific integration.
 | Aspect | State |
 |--------|-------|
 | Protocol | version 2; **still under development**: keep client and firmware on the same revision |
-| Transport | BLE on devices and, on Linux, on the [`std` Altruist Urban](../guides/linux-ble.md) (BlueZ); independently, TCP (`tcp://HOST:PORT`: a preamble, then either 4-byte-length Protobuf records or the PSK handshake and encrypted records; no BLE frames) for the [`std` Altruist Urban](../guides/altruist-urban-std.md#control-over-tcp-and-the-rohi-tool) |
-| Security | TCP is `protected` by default (plaintext reads; a handshake with a 32-byte pre-shared key unlocks everything, with authenticated and encrypted records; no forward secrecy); **BLE is open** (no pairing, no link encryption) in this build, an accepted insecure state; no TLS, see [Access control](#access-control) |
+| Transport | BLE on devices and, on Linux, on the [`std` Altruist Urban](../guides/linux-ble.md) (BlueZ); independently, WebSocket (`ws://HOST:PORT/`) on Urban ESP32-C3/C6 and the [`std` Altruist Urban](../guides/altruist-urban-std.md#control-over-websocket-and-the-rohi-tool). Hardware operation is not verified |
+| Security | WebSocket defaults to `private` on ESP and `protected` on the host; a handshake with a 32-byte pre-shared key authenticates and encrypts the application messages, without forward secrecy. **BLE is open** (no pairing, no link encryption), an accepted insecure state; no native TLS, see [Access control](#access-control) |
 | Scope | local control only; telemetry uplink is a separate service |
 
 ## Access control
 
 Requests have a **privilege**: `Read` (observe and discover), `Mutate` (change configuration, reboot, factory reset,
-reconnect) or `Provision` (initialize protected state: the identity, the TCP pre-shared key). Every action declares its
+reconnect) or `Provision` (initialize protected state: the identity, the WebSocket pre-shared key). Every action declares its
 privilege in its descriptor, and the schema shows it. `secret_args` marks sensitive arguments; it does not make an action
 privileged.
 
-The TCP endpoint has an **access mode**, the `tcp_access_mode` field of the `control` config section (it applies after a
-restart). The BLE endpoint has none: it is open. There is one public service, `control`, for both.
+The WebSocket endpoint has an **access mode**, the `ws_access_mode` field of the `control` config section.
+The BLE endpoint has none: it is open. There is one public service, `control`, for both.
 
-| Request | TCP `open` | TCP `protected` | TCP `private` | BLE |
+| Request | WS `open` | WS `protected` | WS `private` | BLE |
 |---------|------------|-----------------|---------------|-----|
 | Read, no key | allowed | allowed | denied | allowed |
 | Mutate, no key | allowed | denied | denied | allowed |
 | Provision, no key | allowed | denied | denied | allowed |
 | Any request after the handshake with the key | allowed | allowed | allowed | n/a (BLE link: open, **not** encrypted and **not** authenticated) |
 
-The default is TCP `protected`. The mode is authorization, not link confidentiality: `secure_link` actions (below) are an
-additional rule in every mode. A missing key does not change the state of the endpoint (`tcp_state` stays `running`); it only
+The defaults are ESP `private` and host `protected`. The mode is authorization, not link confidentiality: `secure_link` actions (below) are an
+additional rule in every mode. A missing key does not change the state of a running endpoint (`ws_state` stays `running`); it only
 makes the authenticated rows impossible until a key is generated. An unencrypted BLE link is never reported as `encrypted` or `authenticated`; the policy
 decides from the properties the transport reports, never from a configuration flag, so a restricted BLE mode can return
 without changing the transports. A refusal is `PermissionDenied` with a stable reason (`no_psk`, `encryption_required`) and
@@ -67,64 +67,62 @@ the service never runs.
 
 **Security belongs to the transport.** The common control layer (`rohi-control`) implements no encryption, no signature and no
 challenge: it only reads what the transport established, as the encrypted and authenticated flags of the link, and nothing in a
-request can change them. An action that carries key material of a transport (`control.tcp_generate_psk`) is additionally marked
-`secure_link`: on TCP it runs only on the authenticated and encrypted connection of the current key and is refused as
+request can change them. An action that carries key material of a transport (`control.ws_generate_psk`) is additionally marked
+`secure_link`: on WebSocket it runs only on the authenticated and encrypted connection of the current key and is refused as
 `encryption_required` otherwise, so `open` never lets the key travel in plaintext. Open BLE counts as allowed for it in this phase: that is the one place where a secret
 reaches an open link, and it is an accepted exception, not a design.
 
-**Preamble (TCP).** A TCP connection starts with an explicit preamble that says how it goes on; nothing is guessed from
-other bytes:
+**WebSocket, not raw TCP.** Clients perform an HTTP RFC 6455 Upgrade with `GET /`, then exchange binary messages only.
+For plaintext, the first binary message is `ROHP` + version 1; each subsequent message is one raw Protobuf request or response,
+with **no four-byte length prefix**. For secure operation, `ClientHello`, `ServerHello` and `ClientFinish` each occupy a
+binary message; subsequent binary messages each contain the three-byte record header, ciphertext and 16-byte tag.
+There is no fallback to plaintext after a failed handshake. The authoritative framing and security contracts are in
+[`rohi-control-ws`](https://docs.rs/rohi-control-ws) and its
+[`secure.rs` protocol definition](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/control-ws/src/secure.rs).
 
-| First bytes | Meaning | Served in |
-|-------------|---------|-----------|
-| `"ROHP"` \| version 1 (5 bytes) | plaintext records follow: a 4-byte little-endian length and one Protobuf message each | `open`, `protected` |
-| `"ROHI"` \| version 1 \| client_nonce (the hello below) | the PSK handshake, then encrypted records | every mode |
-| anything else, or another version | the connection is closed, one transport error is counted | n/a |
-
-A plaintext connection is never authenticated and never encrypted: the policy of the mode decides what it may do. `private`
-closes a plaintext connection after the first four bytes (an access refusal, not an error). A client that fails the
-handshake is not served in plaintext afterwards, and a client cannot declare itself authenticated in a request.
-
-**Secure channel (TCP).** A client that completes the handshake with a 32-byte pre-shared key (PSK) may do everything in
-every mode, and every record after it is authenticated and encrypted. Nothing is read or processed before the handshake
-verified, and there is never a fallback to plaintext:
-
-```text
-ClientHello  "ROHI" | version 1 | client_nonce[32]
-ServerHello  "ROHI" | version 1 | server_nonce[32] | server_proof[32]
-ClientFinish client_proof[32]
-prk = HKDF-Extract(salt = client_nonce || server_nonce, ikm = psk)           (SHA-256)
-server_proof, client_proof = HKDF-Expand(prk, label || SHA-256(transcript) [|| server_proof])
-record = version(1) | length u16 BE | ciphertext | tag(16)    XChaCha20-Poly1305, header as AAD,
-         nonce = prefix(12) || counter u64 BE || direction u32   (directional keys, counters count records)
-```
-
-The two proofs are bound to the whole transcript, so both sides are authenticated and the nonces of one connection are
-useless in another. A malformed, replayed, reordered, truncated or tampered record, a counter that is used up and a key that
-was replaced all end the connection with nothing written in plaintext. The key is never sent or logged and the derived keys
-are wiped on drop. This is implemented by `rohi-control-tcp` alone (`rohi_control_tcp::secure`); BLE keeps the link security of
-its host stack and gets no framing encryption.
+The secure channel retains HKDF-SHA256 and XChaCha20-Poly1305. The `rohi-control-tcp v1 ...` crypto domain strings are
+**intentionally unchanged** for compatibility: they are not names to rename in a client implementation.
 
 **Limits.** The PSK design has **no forward secrecy**: whoever learns the key later can decrypt a recorded session and
-impersonate the device or a client. There is no TLS, no certificate and no key agreement beyond the PSK. A network attacker can
+impersonate the device or a client. There is no native TLS, no certificate and no key agreement beyond the PSK. A network attacker can
 still drop or delay traffic. BLE is open in this build: anyone in radio range can change the configuration, provision the identity, reset the device and
-run `tcp_generate_psk`; restricting TCP does not secure a device that has BLE control. Telemetry payload encryption is a
+run `ws_generate_psk`; restricting WebSocket does not secure a device that has BLE control. Telemetry payload encryption is a
 separate, packet-level property and is not affected.
 
-**TCP key.** The device always generates the key. `control.tcp_generate_psk` (Provision, `secure_link`) makes a new random key on
-every call, stores it, ends the TCP connections of the old one and returns the new key in its result; no client chooses a key
-and no action reads the current one. A factory reset removes it and restores the defaults. Without a key a `private` TCP
+**WebSocket key.** The device always generates the key. `control.ws_generate_psk` (Provision, `secure_link`) makes a new random key on
+every call, stores it, ends the WebSocket connections of the old one and returns the new key in its result; no client chooses a key
+and no action reads the current one. A factory reset removes it and restores the defaults. Without a key a `private` WebSocket
 endpoint serves nobody and a `protected` one only reads; a client that asks for the handshake is refused and never falls back to plaintext. The first key is therefore fetched over BLE (open, so in
-the clear) or over the connection of an existing key; a device whose key is lost is recovered with `tcp_generate_psk` or a factory
-reset. The `std` host can also take the key from a file for one run (`--control-psk-file`). See [Access and the TCP key](../use/desktop/access.md).
+the clear) or over the connection of an existing key; a device whose key is lost is recovered with `ws_generate_psk` or a factory
+reset. The `std` host can also take the key from a file for one run (`--control-psk-file`). See [Access and the WebSocket key](../use/desktop/access.md).
+
+## Browser access
+
+Browser origins require an **explicit exact allowlist**: the default rejects requests carrying an `Origin` header,
+while CLI connections without `Origin` are allowed. On the host, repeat `--ws-origin https://app.example` for each
+allowed origin; ESP images accept one exact origin through compile-time `ROHI_WS_ORIGIN`.
+Origin checks limit browser cross-site access; **Origin is not authentication**, and CORS is not WebSocket Origin protection.
+
+An HTTPS page cannot normally connect to `ws://` because browsers block mixed content. Use a WSS reverse proxy or
+trusted WSS endpoint, or an explicitly compatible local HTTP deployment. The device itself does not provide TLS.
+Browser WebCrypto does **not** supply XChaCha20-Poly1305: a secure browser client needs a compatible audited library
+implementing the existing protocol, not a substitute cipher or an invented WebCrypto handshake. Refer to the
+[`secure.rs` definition](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/control-ws/src/secure.rs) for exact
+transcripts, derivation labels, nonces and record authentication.
 
 ## One control worker
 
-BLE and TCP are thin frontends: they frame bytes (BLE fragments, TCP records), own their connections and hand each
+BLE and WebSocket are thin frontends: they frame bytes, own their connections and hand each
 request to a slot of a bounded mailbox. One `control_task` owns the one `Controller` and runs Config, Status, Actions and
 streams for every transport, one request at a time. A connection has one request in flight; a full mailbox is answered
 `Busy`. A long action therefore delays the requests of other connections. Every connection has a session identity that is
 unique across transports; closing it releases only its streams and result snapshots.
+
+On Urban ESP images WebSocket control is enabled by default; `--features no-ws` explicitly opts out.
+It shares the existing single-slot control hub with BLE rather than allocating another set of Protobuf buffers.
+Its accepted socket uses one of the existing two TCP pool entries (1024-byte RX and 1024-byte TX each), not an enlarged
+TCP pool. With Wi-Fi disconnected it waits without holding a socket; settings, PSK or IP changes cancel the active session.
+Resource measurements belong in [Resource budget](../validation/resource-budget.md); these are not hardware results.
 
 
 

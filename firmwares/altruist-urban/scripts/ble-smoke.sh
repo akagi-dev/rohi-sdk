@@ -28,4 +28,4 @@ echo "ble-smoke: starting the device; look for ALTRUIST-URBAN-XXXX in the mobile
 echo "ble-smoke: stop it with Ctrl-C"
 cd "$(dirname "$0")/../../.."
 exec cargo run -p altruist-urban --bin altruist-urban \
-  --features std,std-tcp,std-ble,sensor-simulator -- "${args[@]}"
+  --features std,std-ws,std-ble,sensor-simulator -- "${args[@]}"

@@ -51,8 +51,8 @@
 //! | `system` | `system` | `rohi-system`: the `system` service (reboot, factory reset) | `service` |
 //! | `control` | `control` | `rohi-control` | `service` |
 //! | `ble` | `ble` | `rohi-control-ble` | `control`, `net` |
-//! | `tcp` | `tcp` | `rohi-control-tcp` | `control` |
-//! | `host` | `host` | `rohi-net-std` | `net`, `tcp` |
+//! | `ws` | `ws` | `rohi-control-ws` | `control` |
+//! | `host` | `host` | `rohi-net-std` | `net`, `ws` |
 //! | `host-ble` | `host::ble` | BlueZ BLE peripheral of `rohi-net-std` (Linux) | `host`, `ble` |
 //! | `sim` | `sim` | `rohi-sim`: simulated world for `std` applications | `host`, `hal`, `config` |
 //! | `sim-sensors` | `sim::sensors` | simulated sensor drivers of `rohi-sim` | `sim` |
@@ -115,7 +115,7 @@
 //! | Configuration | CBOR, A/B-slot, power-fail-safe store of independent typed sections; users persist only their overrides of the firmware defaults | [`rohi-config`](../rohi_config/index.html), [`rohi-config-esp`](../rohi_config_esp/index.html) |
 //! | Networking | Wi-Fi control plane, DNS/TCP/UDP data plane, BLE transport, ESP backend | [`rohi-net`](../rohi_net/index.html), [`rohi-net-esp`](../rohi_net_esp/index.html) |
 //! | Services | Config sections, live status (health, issues) and actions of every module, discovered by name | [`rohi-service`](../rohi_service/index.html) |
-//! | Control | Generic local control protocol over BLE or TCP, `rohi` desktop client | [`rohi-control`](../rohi_control/index.html), [`rohi-control-ble`](../rohi_control_ble/index.html), [`rohi-control-tcp`](../rohi_control_tcp/index.html), [`rohi`](../rohi/index.html) |
+//! | Control | Generic local control protocol over BLE or WebSocket, `rohi` desktop client | [`rohi-control`](../rohi_control/index.html), [`rohi-control-ble`](../rohi_control_ble/index.html), [`rohi-control-ws`](../rohi_control_ws/index.html), [`rohi`](../rohi/index.html) |
 //! | Time | Synchronized wall-clock time and its NTP source | [`rohi-time`](../rohi_time/index.html), [`rohi-time-ntp`](../rohi_time_ntp/index.html) |
 //! | Location | Where the device is (user-configured; no GNSS runtime exists yet), sent in telemetry | [`rohi-location`](../rohi_location/index.html) |
 //! | System | Reboot and factory reset as generic Actions, and why the device started, in the `system` service | [`rohi-system`](../rohi_system/index.html) |
@@ -123,7 +123,7 @@
 //! | Identity | Provisioned Ed25519 device identity and signer | [`rohi-identity`](../rohi_identity/index.html) |
 //! | Telemetry | Measurement snapshots as signed `connectivity-protocol` frames | [`rohi-connectivity`](../rohi_connectivity/index.html) |
 //! | Firmware | Altruist Urban, a complete product built from the above | `firmwares/altruist-urban`, [Boards](https://docs.rs/rohi-hal-esp) |
-//! | Host platform | The same application as a host process: simulated sensors, host IP, BLE (BlueZ) and TCP control | [`rohi-net-std`](../rohi_net_std/index.html), [`rohi-control-tcp`](../rohi_control_tcp/index.html), `rohi-sim`, `altruist-urban` (feature `std`) |
+//! | Host platform | The same application as a host process: simulated sensors, host IP, BLE (BlueZ) and WebSocket control | [`rohi-net-std`](../rohi_net_std/index.html), [`rohi-control-ws`](../rohi_control_ws/index.html), `rohi-sim`, `altruist-urban` (feature `std`) |
 //!
 //! The desktop client is described in the
 //! [desktop application](https://rohi.akagi.dev/use/desktop/index.html) guide
@@ -209,11 +209,11 @@
 //! | [`rohi-control`](../rohi_control/index.html) | Transport-agnostic control dispatcher and authorization; serves the registries of `rohi-service` | portable | `Controller`, `ControlBackend`, `Device`, `AuthorizationPolicy` | `rohi-control-proto`, `rohi-service` | BLE, stores, the radio, any knowledge of a module (Wi-Fi, sensors, ...) |
 //! | [`rohi-control-ble`](../rohi_control_ble/index.html) | Firmware-side (peripheral) GATT binding: UUIDs, framing, fragmentation, control loop; the host tool `rohi` reuses only `frame` and `uuid` | portable | `ControlBle`, `frame` | `rohi-control`, `rohi-control-proto`, `rohi-net` | The BLE stack |
 //! | `altruist-urban` (`firmwares/altruist-urban`) | Product composition: the portable application (always) and one platform: ESP (`esp` module, chip features) or host (`host` module, feature `std`, binary `altruist-urban`), resource budget | product | `config`, `net`, `control`, `time`, `connectivity`, `identity`, `location`, `tasks`; with a chip feature `esp::{config, net, control, resources, sensors, ...}`; with `std` `host::{app, args, control, process}` | `rohi-sdk` (the portable and ESP crates above) | Reusable library code |
-//! | [`rohi-control-tcp`](../rohi_control_tcp/index.html) | Control protocol over TCP: a preamble, then 4-byte length-prefixed Protobuf records or the PSK handshake, the serving loop and the `Acceptor` seam (independent of BLE framing) | portable | `ControlTcp`, `Acceptor`, `frame` | `rohi-control`, `rohi-control-proto`, `embedded-io-async` | Sockets, security |
-//! | [`rohi-net-std`](../rohi_net_std/index.html) | `std` backend of `rohi-net`: host DNS, TCP and UDP, the TCP acceptor of the control transport, the BlueZ BLE peripheral (feature `ble`, Linux) | host (`std`) | `NativeIp`, `TcpAcceptor`, `runtime`, `ble::BluezBle` | `rohi-net`, `rohi-control-tcp`, `tokio`, `bluer` (feature `ble`) | Wi-Fi, simulation, application logic |
+//! | [`rohi-control-ws`](../rohi_control_ws/index.html) | Control protocol over WebSocket: HTTP Upgrade, bounded binary messages carrying Protobuf or the PSK handshake, the serving loop and the `Acceptor` seam | portable | `ControlWs`, `Acceptor`, `frame` | `rohi-control`, `rohi-control-proto`, `embedded-io-async` | Sockets, TLS |
+//! | [`rohi-net-std`](../rohi_net_std/index.html) | `std` backend of `rohi-net`: host DNS, TCP and UDP, the TCP acceptor of the control transport, the BlueZ BLE peripheral (feature `ble`, Linux) | host (`std`) | `NativeIp`, `TcpAcceptor`, `runtime`, `ble::BluezBle` | `rohi-net`, `rohi-control-ws`, `tokio`, `bluer` (feature `ble`) | Wi-Fi, simulation, application logic |
 //! | `rohi-sim` (`crates/sim`) | Simulated world of a `std` application: sensors, Wi-Fi, IP faults, NOR flash in a file for the configuration and the log, scenarios, the management interface | host (`std`) | `World`, `Scenario`, `Command`, `FileFlash`, `FileLogFlash`, `SimWifi`, `SimIp`, `management` | `rohi-hal`, `rohi-sensors`, `rohi-net`, `rohi-config`, `rohi-net-std`, Embassy | The device control protocol, application logic |
 //! | `rohi-examples` (`examples/`) | One hardware example per sensor and a config self-test | product | binaries | `altruist-urban`, `rohi-sdk` | |
-//! | [`rohi`](../rohi/index.html) (`tools/rohi`) | Desktop client library and CLI over BLE and TCP | desktop (`std`) | `Device`, `Session`, `BleLink`, `TcpLink` | `rohi-control-ble` (`frame`), `rohi-control-tcp` (`frame`), `rohi-control-proto`, `rohi-net` (BLE payload size), `rohi-identity`, `btleplug` | Anything that runs on the device |
+//! | [`rohi`](../rohi/index.html) (`tools/rohi`) | Desktop client library and CLI over BLE and WebSocket | desktop (`std`) | `Device`, `Session`, `BleLink`, `WsLink` | `rohi-control-ble` (`frame`), `rohi-control-ws` (`frame`), `rohi-control-proto`, `rohi-net` (BLE payload size), `rohi-identity`, `btleplug` | Anything that runs on the device |
 //! | [`rohi-sdk`](crate) | Umbrella crate: feature-gated re-exports of the crates above and this documentation | portable | feature-gated modules (`service`, `hal`, `net`, `esp`, ...) | the crates above, each optional | |
 //!
 //! The firmware and the examples are built per chip and are not part of the
@@ -310,9 +310,9 @@ pub use rohi_control_ble as ble;
 #[cfg(feature = "endpoints")]
 #[cfg_attr(docsrs, doc(cfg(feature = "endpoints")))]
 pub use rohi_control_endpoints as endpoints;
-#[cfg(feature = "tcp")]
-#[cfg_attr(docsrs, doc(cfg(feature = "tcp")))]
-pub use rohi_control_tcp as tcp;
+#[cfg(feature = "ws")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ws")))]
+pub use rohi_control_ws as ws;
 #[cfg(feature = "hal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "hal")))]
 pub use rohi_hal as hal;

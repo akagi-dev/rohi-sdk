@@ -17,7 +17,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 //! The BLE peripheral of the host platform without a Bluetooth adapter being
-//! required: the device must start and serve TCP whether BlueZ is there or not,
+//! required: the device must start and serve WebSocket whether BlueZ is there or not,
 //! and the `wireless` service must tell the truth about it. Talking to a real central
 //! is a separate, hardware-bound smoke test, see the std guide.
 

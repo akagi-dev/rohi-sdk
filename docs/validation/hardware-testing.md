@@ -63,7 +63,7 @@ sector erase of a format and of a clear. The log lives in the `rohi-log` partiti
 7. **Download and clear:** start `rohi logs download` and, from a second client while it runs, `rohi logs clear --yes`: the clear must be answered `Busy`, the
    download must finish with every file decodable and `rohi status logging` must show the same `history` and `stored_records` as before. Clear again after
    the download ended, and after a download was abandoned (kill `rohi` mid-download, wait 60 s): both must succeed.
-8. **Tail and follow (both chips):** `rohi logs` and `rohi logs -f` over BLE and over Wi-Fi/TCP. A page is at most 512 bytes of whole lines, so check that `rohi logs`
+8. **Tail and follow (both chips):** `rohi logs` and `rohi logs -f` over BLE and over Wi-Fi/WebSocket. A page is at most 512 bytes of whole lines, so check that `rohi logs`
    shows every record the RAM holds (8 on ESP32-C3, 7 on ESP32-C6) in order, once. With `rohi config logging level=debug` let `rohi logs -f` run for several
    minutes on an idle device: no line about the control plane, BLE or the tail itself may appear (polling must not generate records), and a burst of
    records (a Wi-Fi scan) must show up once each, or as `N log record(s) were overwritten` when more arrive between two polls.
@@ -76,13 +76,37 @@ sector erase of a format and of a clear. The log lives in the `rohi-log` partiti
 ## Wi-Fi and IP
 
 **Not yet measured on hardware:** scan, connect/DHCP, reconnect after reboot, wrong password, access point loss,
-configuration change while connecting/backing off/connected, DNS and TCP through `NetworkHandle` (no component uses it
-yet), BLE + Wi-Fi coexistence, minimum free wireless heap (idle, scanning, connected), 24 h stability. Record results
+configuration change while connecting/backing off/connected, DNS and TCP through `NetworkHandle`,
+BLE + Wi-Fi coexistence, minimum free wireless heap (idle, scanning, connected), 24 h stability. Record results
 here together with the final `WIRELESS_HEAP_SIZE`.
 
 ## Device identity
 
 The hardware checklist (provision, reboot, erase, re-provision) is in the [`rohi-identity` rustdoc](https://docs.rs/rohi-identity) (see also [Device identity](https://docs.rs/rohi-identity)); its results are not yet recorded.
+
+## WebSocket control over Wi-Fi (#86)
+
+**All eight scenarios are unverified on hardware**, on both Urban ESP32-C3 and ESP32-C6. Target builds, host tests and
+static resource reports do not replace these checks. Use default images and record chip, firmware revision, configuration,
+duration and results before changing the [support matrix](../support/overview.md):
+
+1. Boot with Wi-Fi disconnected: BLE control remains usable, the WS listener waits without a socket; connect Wi-Fi and
+   confirm the listener becomes available without rebooting.
+2. With the default `private` access mode, refuse plaintext and a wrong PSK; generate a PSK over BLE, then run Config,
+   Status and Actions through `rohi -D ws://DEVICE:9300/ --psk-file ws.key`.
+3. Exercise `open`, `protected` and `private`, live bind/port changes and PSK rotation; confirm old sessions and queued
+   stale requests cannot keep operating and reconnect with the new settings/key.
+4. Disconnect/reconnect Wi-Fi, renew/change the device IP and change Wi-Fi settings during a WS session; verify recovery
+   without a permanently occupied socket or control slot.
+5. Run BLE and WS control together, including a long action and log download; confirm shared-worker serialization,
+   bounded Busy responses and recovery after either client disconnects.
+6. Attempt missing, allowed and rejected browser Origins, including cross-site requests; confirm the explicit exact
+   allowlist while the CLI without Origin still connects. Test the chosen HTTP or WSS deployment, not mixed-content bypasses.
+7. Send malformed Upgrade requests, text, oversized/fragmented invalid messages, bad secure records and slow/idle clients;
+   verify bounded rejection, no panic and a successful subsequent ordinary client.
+8. Run sensors, telemetry, Wi-Fi/BLE churn and repeated WS connect/disconnect for 24–72 h; measure heap and control-stack
+   high-water marks and verify both existing TCP slots remain usable without resource leaks. Compare default and `no-ws`
+   images using [Resource budget](resource-budget.md), separately from the hardware measurements.
 
 ## Meshtastic radio over UART
 

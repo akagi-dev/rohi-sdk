@@ -25,8 +25,8 @@
 //! | Portable | [`rohi-sensors`](../../rohi_sensors/index.html), [`rohi-hal`](../../rohi_hal/index.html), [`rohi-config`](../../rohi_config/index.html), [`rohi-config-derive`](../../rohi_config_derive/index.html), [`rohi-service`](../../rohi_service/index.html), [`rohi-service-derive`](../../rohi_service_derive/index.html), [`rohi-net`](../../rohi_net/index.html), [`rohi-identity`](../../rohi_identity/index.html), [`rohi-location`](../../rohi_location/index.html), [`rohi-system`](../../rohi_system/index.html), [`rohi-crash`](../../rohi_crash/index.html), [`rohi-time`](../../rohi_time/index.html), [`rohi-time-ntp`](../../rohi_time_ntp/index.html), [`rohi-telemetry-robonomics`](../../rohi_telemetry_robonomics::wire/index.html), [`rohi-connectivity`](../../rohi_connectivity/index.html), [`rohi-control-proto`](../../rohi_control_proto/index.html), [`rohi-control`](../../rohi_control/index.html), [`rohi-control-ble`](../../rohi_control_ble/index.html) | `no_std`, no allocation, no MCU HAL, builds and tests on the host (the derive crates are proc-macros that run at build time) |
 //! | ESP-specific | [`rohi-hal-esp`](../../rohi_hal_esp/index.html), [`rohi-config-esp`](../../rohi_config_esp/index.html), [`rohi-net-esp`](../../rohi_net_esp/index.html), [`rohi-crash-esp`](../../rohi_crash_esp/index.html) | `no_std`, depend on `esp-hal` / `esp-radio` / `esp-storage` / `embassy-net` / TrouBLE; empty without a chip feature, so they stay buildable on the host |
 //! | Product | `altruist-urban`, `altruist-insight` (`firmwares/`), `examples` | portable compositions plus their platforms: Urban supports ESP and `std`; headless Insight supports ESP32-C6 with BLE only |
-//! | Host platform | [`rohi-net-std`](../../rohi_net_std/index.html), [`rohi-control-tcp`](../../rohi_control_tcp/index.html) (`no_std`), `rohi-sim` | `std`; host DNS, TCP and UDP, the BlueZ BLE peripheral, the TCP control transport and the simulated world; never depend on ESP crates |
-//! | Desktop | [`rohi`](../../rohi/index.html) (`tools/rohi`) | `std`; talks to a device over BLE, or over TCP to a device that serves it, such as the `std` Altruist Urban |
+//! | Host platform | [`rohi-net-std`](../../rohi_net_std/index.html), [`rohi-control-ws`](../../rohi_control_ws/index.html) (`no_std`), `rohi-sim` | `std`; host DNS, TCP and UDP, the BlueZ BLE peripheral, the WebSocket control transport and the simulated world; never depend on ESP crates |
+//! | Desktop | [`rohi`](../../rohi/index.html) (`tools/rohi`) | `std`; talks to a device over BLE or WebSocket, including the `std` Altruist Urban |
 //!
 //! # How portability is achieved
 //!
@@ -59,7 +59,7 @@
 //! **compile-checked** for both chips; their behaviour needs hardware. The
 //! host commands cover the portable crates, the desktop tools and the portable
 //! part of `altruist-urban` (`default-members`); the examples and the ESP
-//! platform are built per chip. The `std` platform (`--features std,std-tcp,sensor-simulator`)
+//! platform are built per chip. The `std` platform (`--features std,std-ws,sensor-simulator`)
 //! runs the composed application on the host,
 //! so cancellation, restart and failure flows of the whole stack are tested
 //! without hardware. See
@@ -105,7 +105,7 @@
 //! crates compile on the host without a chip feature (they are empty), so they
 //! are covered; `altruist-urban` is covered through its portable part (no
 //! platform feature). Its `std` platform and end-to-end tests need features,
-//! `cargo test -p altruist-urban --features std,std-tcp,sensor-simulator`; the
+//! `cargo test -p altruist-urban --features std,std-ws,sensor-simulator`; the
 //! `std` and ESP platforms exclude each other. ESP firmware and examples are
 //! built per chip only.
 //! Insight's portable composition is host-tested without features; its
@@ -121,7 +121,7 @@
 //! | `rohi-net-esp` | `heap-stats` | track the minimum free wireless heap (small runtime overhead); enabled by the firmware |
 //! | `rohi-net` | `testing` | in-memory `IpBackend` (`rohi_net::testing`) for host tests; not for firmware |
 //!
-//! **Network stack features.** `embassy-net` is built with `tcp`, `udp`, `dns`,
+//! **Network stack features.** `embassy-net` is built with `ws`, `udp`, `dns`,
 //! `dhcpv4` and `medium-ethernet` (the Ethernet medium is what `esp-radio`
 //! uses). Platform and network protocol features are enabled only when a
 //! current SDK component uses them; a change that needs another feature (IPv6,

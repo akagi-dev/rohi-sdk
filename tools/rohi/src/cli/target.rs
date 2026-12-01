@@ -35,15 +35,15 @@ pub enum Target {
     /// Bluetooth LE: a selector (ID, name, prefix or suffix of either), or
     /// none to take what is found.
     Ble(Option<String>),
-    /// A TCP endpoint, `host:port`.
-    Tcp(String),
+    /// A WebSocket URI, `ws://host:port/path`.
+    Ws(String),
 }
 
 impl Target {
     /// Interprets the `--device` value.
     ///
-    /// A `ble://` or `tcp://` URI is taken as written. Without a scheme the
-    /// transport follows from the content: `host:port` is TCP, anything else
+    /// A `ble://` or `ws://` URI is taken as written. Without a scheme the
+    /// transport follows from the content: `host:port` is WebSocket, anything else
     /// is a Bluetooth name or ID.
     pub fn parse(value: Option<&str>) -> Result<Self, CliError> {
         let Some(value) = value.map(str::trim) else {
@@ -56,17 +56,22 @@ impl Target {
             return match scheme.to_ascii_lowercase().as_str() {
                 "ble" if rest.is_empty() => Ok(Self::Ble(None)),
                 "ble" => Ok(Self::Ble(Some(rest.to_owned()))),
-                "tcp" if is_endpoint(rest) => Ok(Self::Tcp(rest.to_owned())),
                 "tcp" => Err(CliError::Usage(format!(
-                    "`{value}` is not a valid TCP target; expected tcp://HOST:PORT"
+                    "`{value}` uses the removed TCP transport; use ws://HOST:PORT instead"
                 ))),
+                "ws" => {
+                    let uri = format!("ws://{rest}");
+                    crate::ws::validate_endpoint(&uri)
+                        .map_err(|error| CliError::Usage(error.to_string()))?;
+                    Ok(Self::Ws(uri))
+                }
                 _ => Err(CliError::Usage(format!(
-                    "unknown transport `{scheme}` in `{value}`; expected ble:// or tcp://"
+                    "unknown transport `{scheme}` in `{value}`; expected ble:// or ws://"
                 ))),
             };
         }
         if is_endpoint(value) {
-            Ok(Self::Tcp(value.to_owned()))
+            Ok(Self::Ws(format!("ws://{value}")))
         } else {
             Ok(Self::Ble(Some(value.to_owned())))
         }
@@ -226,15 +231,20 @@ mod tests {
             Target::Ble(Some("ALTRUIST-URBAN-A12F".into()))
         );
         assert_eq!(target("ble://"), Target::Ble(None));
-        for tcp in [
+        for endpoint in [
             "192.168.0.23:22000",
             "[::1]:9300",
             "localhost:9300",
             "sim.local:1",
         ] {
-            assert_eq!(target(tcp), Target::Tcp(tcp.into()), "{tcp}");
-            assert_eq!(target(&format!("tcp://{tcp}")), Target::Tcp(tcp.into()));
+            let uri = format!("ws://{endpoint}");
+            assert_eq!(target(endpoint), Target::Ws(uri.clone()), "{endpoint}");
+            assert_eq!(target(&uri), Target::Ws(uri));
         }
+        assert_eq!(
+            target("ws://device/control?session=1"),
+            Target::Ws("ws://device/control?session=1".into())
+        );
     }
 
     #[test]
@@ -244,6 +254,10 @@ mod tests {
             "tcp://",
             "tcp://host",
             "tcp://host:notaport",
+            "ws://",
+            "ws://host:notaport",
+            "ws://user@host/",
+            "ws://host/path#fragment",
             "http://x",
             "usb://1",
         ] {
@@ -252,6 +266,12 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn legacy_tcp_targets_explain_the_migration() {
+        let error = Target::parse(Some("tcp://localhost:9000")).unwrap_err();
+        assert!(error.to_string().contains("use ws://HOST:PORT"));
     }
 
     #[test]

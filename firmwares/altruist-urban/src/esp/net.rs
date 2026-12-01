@@ -54,6 +54,8 @@ pub fn start(
     let ip: &'static Ip = IP.init(ip);
     crate::tasks::spawn(spawner, "net_runner_task", net_runner_task(runner));
     crate::tasks::spawn(spawner, "wifi_task", wifi_task(backend));
+    #[cfg(not(feature = "no-ws"))]
+    crate::tasks::spawn(spawner, "control_ws_task", super::ws::control_ws_task(ip));
     Ok(NetworkHandle::new(ip))
 }
 

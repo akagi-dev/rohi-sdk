@@ -26,25 +26,25 @@ use std::time::Duration;
 
 use common::*;
 use rohi::model::{ActionOutcome, FieldValue, Stream, Value};
-use rohi::{Device, TcpLink};
+use rohi::{Device, WsLink};
 use rohi_sdk::logging::segment::SegmentDecoder;
 use rohi_sdk::logging::{Compression, status_field};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
 
-async fn stream_of(device: &mut Device<TcpLink>, name: &str, args: &[FieldValue]) -> Stream {
+async fn stream_of(device: &mut Device<WsLink>, name: &str, args: &[FieldValue]) -> Stream {
     match device.invoke_outcome("logging", name, args).await.unwrap() {
         ActionOutcome::Stream(stream) => stream,
         other => panic!("{name} returned {other:?}"),
     }
 }
 
-async fn read_file(device: &mut Device<TcpLink>, stream: &Stream, file: u32) -> Vec<u8> {
+async fn read_file(device: &mut Device<WsLink>, stream: &Stream, file: u32) -> Vec<u8> {
     read_stream_file(device, stream, file).await
 }
 
-async fn status_number(device: &mut Device<TcpLink>, field: u32) -> Option<u64> {
+async fn status_number(device: &mut Device<WsLink>, field: u32) -> Option<u64> {
     let status = device.service_status("logging").await.unwrap();
     status
         .fields
@@ -265,7 +265,7 @@ fn a_log_image_of_the_former_256_kib_layout_is_a_startup_error() {
     assert_eq!(std::fs::metadata(&log_file).unwrap().len(), 256 * 1024);
 }
 
-async fn boot_count(device: &mut Device<TcpLink>) -> u64 {
+async fn boot_count(device: &mut Device<WsLink>) -> u64 {
     match fields(device, "system").await.get("boot_count") {
         Some(Value::U64(count)) => *count,
         other => panic!("boot_count is {other:?}"),

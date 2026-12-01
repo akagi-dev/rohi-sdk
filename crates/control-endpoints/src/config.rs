@@ -27,10 +27,10 @@ use rohi_net::Ipv4;
 use rohi_net::network::Ipv4Codec;
 use rohi_service::{Config, EnumDescriptor, EnumVariant};
 
-/// Id of the enum of the `tcp_access_mode` field.
+/// Id of the enum of the `ws_access_mode` field.
 const ACCESS_MODE_ENUM: u32 = 1;
 
-/// The enum of the `tcp_access_mode` field.
+/// The enum of the `ws_access_mode` field.
 pub const ACCESS_MODES: &[EnumDescriptor] = &[EnumDescriptor::new(
     ACCESS_MODE_ENUM,
     &[
@@ -40,7 +40,7 @@ pub const ACCESS_MODES: &[EnumDescriptor] = &[EnumDescriptor::new(
     ],
 )];
 
-/// What a TCP client may do without the pre-shared key, as a config value.
+/// What a WS client may do without the pre-shared key, as a config value.
 ///
 /// | Mode | Without the key | With the key |
 /// |------|-----------------|--------------|
@@ -110,29 +110,33 @@ impl From<TransportAccessMode> for AccessMode {
     }
 }
 
-/// The effective `control` section: the settings of the control endpoints. Only the TCP endpoint
+/// The effective `control` section: the settings of the control endpoints. Only the WS endpoint
 /// has any; the BLE endpoint is open and has none.
 ///
 /// | Field | Id | Default | Meaning |
 /// |-------|----|---------|---------|
-/// | `tcp_access_mode` | 1 | `protected` | what a client without the pre-shared key may do: everything (`open`), read (`protected`) or nothing (`private`) |
-/// | `tcp_bind_address` | 2 | `127.0.0.1` | IPv4 address of the listener |
-/// | `tcp_port` | 3 | `9300` | port of the listener, 0 for any free one |
+/// | `ws_access_mode` | 1 | `protected` | what a client without the pre-shared key may do: everything (`open`), read (`protected`) or nothing (`private`) |
+/// | `ws_bind_address` | 2 | `127.0.0.1` | IPv4 address of the listener |
+/// | `ws_port` | 3 | `9300` | port of the listener, 0 for any free one |
 ///
 /// There is no `enabled` flag, and the pre-shared key is not a field: it stays in private
-/// persistent storage. Only a platform that has a TCP listener (the `std` platform) registers the
+/// persistent storage. Only a platform that has a WebSocket listener registers the
 /// section and acts on it. The endpoint always starts with the defaults plus these stored values;
-/// a change applies at the next start (reboot), all three together, never partly. A launch option
+/// the platform applies the three values together at boot or restarts its listener after a commit.
+/// A launch option
 /// of the platform overrides the stored value for that run. A non-loopback address exposes the
 /// control port to the network: the platform refuses it unless the operator explicitly allows
 /// remote access.
+///
+/// The CBOR field IDs and section version are unchanged from the former `tcp_*` names, so
+/// existing stored addresses, ports and access modes retain their values.
 ///
 /// ```
 /// use rohi_control_endpoints::{AccessMode, ControlConfig};
 ///
 /// let config = ControlConfig::default();
-/// assert_eq!(config.tcp_access_mode, AccessMode::Protected);
-/// assert_eq!(config.tcp_port, 9300);
+/// assert_eq!(config.ws_access_mode, AccessMode::Protected);
+/// assert_eq!(config.ws_port, 9300);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Config)]
 #[config(
@@ -142,23 +146,23 @@ impl From<TransportAccessMode> for AccessMode {
     enums = ACCESS_MODES
 )]
 pub struct ControlConfig {
-    /// What a TCP client without the pre-shared key may do.
+    /// What a WS client without the pre-shared key may do.
     #[config(id = 1, with = Variant, enum_id = ACCESS_MODE_ENUM)]
-    pub tcp_access_mode: AccessMode,
-    /// IPv4 address of the TCP listener.
+    pub ws_access_mode: AccessMode,
+    /// IPv4 address of the WS listener.
     #[config(id = 2, with = Ipv4Codec)]
-    pub tcp_bind_address: Ipv4,
-    /// Port of the TCP listener; 0 picks a free one.
+    pub ws_bind_address: Ipv4,
+    /// Port of the WS listener; 0 picks a free one.
     #[config(id = 3)]
-    pub tcp_port: u16,
+    pub ws_port: u16,
 }
 
 impl Default for ControlConfig {
     fn default() -> Self {
         Self {
-            tcp_access_mode: AccessMode::Protected,
-            tcp_bind_address: Ipv4::from(Ipv4Addr::LOCALHOST),
-            tcp_port: 9300,
+            ws_access_mode: AccessMode::Protected,
+            ws_bind_address: Ipv4::from(Ipv4Addr::LOCALHOST),
+            ws_port: 9300,
         }
     }
 }
@@ -167,9 +171,9 @@ impl ControlConfig {
     /// The runtime view of the section.
     pub fn settings(&self) -> EndpointSettings {
         EndpointSettings {
-            mode: self.tcp_access_mode.into(),
-            address: Ipv4Addr::from(self.tcp_bind_address).octets(),
-            port: self.tcp_port,
+            mode: self.ws_access_mode.into(),
+            address: Ipv4Addr::from(self.ws_bind_address).octets(),
+            port: self.ws_port,
         }
     }
 }
@@ -182,9 +186,9 @@ mod tests {
 
     #[test]
     fn the_defaults_are_protected_loopback() {
-        assert_eq!(ControlConfig::default().settings(), EndpointSettings::TCP);
+        assert_eq!(ControlConfig::default().settings(), EndpointSettings::WS);
         assert_eq!(
-            ControlConfig::default().tcp_access_mode,
+            ControlConfig::default().ws_access_mode,
             AccessMode::Protected
         );
     }
@@ -194,11 +198,11 @@ mod tests {
         let control: ControlConfig = materialize(
             &ControlOverrides::default(),
             &ControlOverrides {
-                tcp_access_mode: Override::Value(AccessMode::Private),
+                ws_access_mode: Override::Value(AccessMode::Private),
                 ..Default::default()
             },
         );
-        assert_eq!(control.tcp_access_mode, AccessMode::Private);
+        assert_eq!(control.ws_access_mode, AccessMode::Private);
         assert_eq!(ControlOverrides::default().is_overridden(1), Some(false));
     }
 
@@ -222,8 +226,8 @@ mod tests {
     #[test]
     fn the_cbor_encoding_is_stable() {
         let overrides = ControlOverrides {
-            tcp_access_mode: Override::Value(AccessMode::Private),
-            tcp_port: Override::Value(9301),
+            ws_access_mode: Override::Value(AccessMode::Private),
+            ws_port: Override::Value(9301),
             ..Default::default()
         };
         let mut buffer = [0u8; 32];

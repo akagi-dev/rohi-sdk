@@ -32,7 +32,99 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rohi::model::{Mutation, MutationOp, ServiceHealth, Value};
-use rohi::{Device, TcpLink};
+use rohi::{Device, WsLink};
+
+/// A real WebSocket connection for deliberately malformed protocol fixtures.
+pub struct RawWs(TcpStream);
+
+impl RawWs {
+    pub fn connect(address: SocketAddr, origin: Option<&str>) -> Option<Self> {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(
+            stream,
+            "GET / HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        ).unwrap();
+        if let Some(origin) = origin {
+            write!(stream, "Origin: {origin}\r\n").unwrap();
+        }
+        stream.write_all(b"\r\n").unwrap();
+        let mut response = Vec::new();
+        let mut byte = [0];
+        while !response.ends_with(b"\r\n\r\n") && response.len() < 4096 {
+            if stream.read_exact(&mut byte).is_err() {
+                return None;
+            }
+            response.push(byte[0]);
+        }
+        let response = String::from_utf8(response).unwrap();
+        if !response.starts_with("HTTP/1.1 101 ") {
+            return None;
+        }
+        assert!(
+            response
+                .to_ascii_lowercase()
+                .contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo=")
+        );
+        Some(Self(stream))
+    }
+
+    pub fn send(&mut self, payload: &[u8]) {
+        self.header(payload.len());
+        let mask = [0x12, 0x34, 0x56, 0x78];
+        let masked: Vec<u8> = payload
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| byte ^ mask[index % 4])
+            .collect();
+        self.0.write_all(&masked).unwrap();
+    }
+
+    /// Sends only a masked binary frame header, useful for over-limit fixtures.
+    pub fn header(&mut self, length: usize) {
+        let mut header = vec![0x82];
+        if length < 126 {
+            header.push(0x80 | length as u8);
+        } else if length <= u16::MAX as usize {
+            header.push(0xfe);
+            header.extend_from_slice(&(length as u16).to_be_bytes());
+        } else {
+            header.push(0xff);
+            header.extend_from_slice(&(length as u64).to_be_bytes());
+        }
+        header.extend_from_slice(&[0x12, 0x34, 0x56, 0x78]);
+        self.0.write_all(&header).unwrap();
+    }
+
+    pub fn receive(&mut self) -> Option<Vec<u8>> {
+        let mut header = [0; 2];
+        self.0.read_exact(&mut header).ok()?;
+        assert_eq!(header[1] & 0x80, 0, "server frames are not masked");
+        let length = match header[1] & 0x7f {
+            126 => {
+                let mut bytes = [0; 2];
+                self.0.read_exact(&mut bytes).ok()?;
+                u16::from_be_bytes(bytes) as usize
+            }
+            127 => {
+                let mut bytes = [0; 8];
+                self.0.read_exact(&mut bytes).ok()?;
+                usize::try_from(u64::from_be_bytes(bytes)).ok()?
+            }
+            length => usize::from(length),
+        };
+        assert!(length <= 4096);
+        let mut payload = vec![0; length];
+        self.0.read_exact(&mut payload).ok()?;
+        match header[0] & 0x0f {
+            2 => Some(payload),
+            8 => None,
+            opcode => panic!("unexpected server opcode {opcode}"),
+        }
+    }
+}
 
 /// How long a device may take to become ready.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,7 +137,7 @@ pub struct Launch {
     pub extra: Vec<String>,
     /// The `--control-mode` of the run; `None` opens the endpoint (`--control-open`).
     pub mode: Option<&'static str>,
-    /// A file with the pre-shared key of the TCP endpoint.
+    /// A file with the pre-shared key of the WebSocket endpoint.
     pub psk_file: Option<PathBuf>,
     /// Do not pass `--control-port`: the stored (or default) `control` port applies.
     pub stored_port: bool,
@@ -67,7 +159,7 @@ impl Launch {
         self
     }
 
-    /// Runs the TCP endpoint in `protected` mode instead of opening it for the run.
+    /// Runs the WebSocket endpoint in `protected` mode instead of opening it for the run.
     pub fn protected(mut self) -> Self {
         self.mode = Some("protected");
         self
@@ -79,7 +171,7 @@ impl Launch {
         self
     }
 
-    /// Runs the TCP endpoint in `private` mode.
+    /// Runs the WebSocket endpoint in `private` mode.
     pub fn private(mut self) -> Self {
         self.mode = Some("private");
         self
@@ -239,8 +331,8 @@ impl Sim {
     }
 
     /// A control connection that authenticates with `key`, as a client of a protected or private endpoint must to change anything.
-    pub async fn secure_device(&self, key: &rohi::TcpKey) -> Device<TcpLink> {
-        let link = TcpLink::connect_secure(&self.control.to_string(), Duration::from_secs(10), key)
+    pub async fn secure_device(&self, key: &rohi::WsKey) -> Device<WsLink> {
+        let link = WsLink::connect_secure(&self.control.to_string(), Duration::from_secs(10), key)
             .await
             .unwrap_or_else(|e| panic!("cannot connect: {e}\n{}", self.log()));
         let mut device = Device::new(link);
@@ -249,8 +341,8 @@ impl Sim {
     }
 
     /// A control connection through the `rohi` client library.
-    pub async fn device(&self) -> Device<TcpLink> {
-        let link = TcpLink::connect(&self.control.to_string(), Duration::from_secs(10))
+    pub async fn device(&self) -> Device<WsLink> {
+        let link = WsLink::connect(&self.control.to_string(), Duration::from_secs(10))
             .await
             .unwrap_or_else(|e| panic!("cannot connect: {e}\n{}", self.log()));
         let mut device = Device::new(link);
@@ -307,7 +399,7 @@ pub async fn eventually<T>(
 }
 
 /// The status fields of `service` by name.
-pub async fn fields(device: &mut Device<TcpLink>, service: &str) -> HashMap<String, Value> {
+pub async fn fields(device: &mut Device<WsLink>, service: &str) -> HashMap<String, Value> {
     let schema = device.service_schema(service).await.unwrap();
     let status = device.service_status(service).await.unwrap();
     status
@@ -321,7 +413,7 @@ pub async fn fields(device: &mut Device<TcpLink>, service: &str) -> HashMap<Stri
 }
 
 /// Health and issue names of `service`.
-pub async fn summary(device: &mut Device<TcpLink>, service: &str) -> (ServiceHealth, Vec<String>) {
+pub async fn summary(device: &mut Device<WsLink>, service: &str) -> (ServiceHealth, Vec<String>) {
     let status = device.service_status(service).await.unwrap();
     (
         status.summary.health,
@@ -342,7 +434,7 @@ pub fn set(field_id: u32, value: Value) -> Mutation {
 
 /// The effective text of a field of a config section.
 pub async fn config_text(
-    device: &mut Device<TcpLink>,
+    device: &mut Device<WsLink>,
     section: &str,
     field_id: u32,
 ) -> Option<String> {
@@ -374,7 +466,7 @@ pub fn f32_of(value: Option<&Value>) -> Option<f32> {
 
 /// The whole first file of a stream, read in chunks.
 pub async fn read_stream_file(
-    device: &mut Device<TcpLink>,
+    device: &mut Device<WsLink>,
     stream: &rohi::model::Stream,
     file: u32,
 ) -> Vec<u8> {
@@ -417,7 +509,7 @@ impl Tail {
 }
 
 /// One `logging.tail` page, as the device answered it.
-pub async fn tail_page(device: &mut Device<TcpLink>, session: u32, after: u64) -> Tail {
+pub async fn tail_page(device: &mut Device<WsLink>, session: u32, after: u64) -> Tail {
     let page = device.tail_logs("logging", session, after).await.unwrap();
     assert!(page.data.len() <= 512, "a page is at most 512 bytes");
     Tail {
@@ -432,7 +524,7 @@ pub async fn tail_page(device: &mut Device<TcpLink>, session: u32, after: u64) -
 
 /// The pages after `after`, followed with their cursor until an empty page, as
 /// one text. `session` and `reset` are those of the first page.
-pub async fn tail(device: &mut Device<TcpLink>, session: u32, after: u64) -> Tail {
+pub async fn tail(device: &mut Device<WsLink>, session: u32, after: u64) -> Tail {
     let mut all = tail_page(device, session, after).await;
     let mut pages = 0;
     while !all.text.is_empty() {
@@ -450,12 +542,12 @@ pub async fn tail(device: &mut Device<TcpLink>, session: u32, after: u64) -> Tai
 }
 
 /// The latest records the device keeps in RAM, as text.
-pub async fn tail_text(device: &mut Device<TcpLink>) -> String {
+pub async fn tail_text(device: &mut Device<WsLink>) -> String {
     tail(device, 0, 0).await.text
 }
 
 /// Every record of the archive in flash, decoded from `logging.download`.
-pub async fn archive_text(device: &mut Device<TcpLink>) -> String {
+pub async fn archive_text(device: &mut Device<WsLink>) -> String {
     use rohi_sdk::logging::Compression;
     use rohi_sdk::logging::segment::SegmentDecoder;
     use rohi_sdk::logging::segment::text::write_line;
