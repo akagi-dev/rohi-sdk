@@ -272,11 +272,11 @@ mod tests {
         let access = ControlAccess::new(|_| false);
         let policy = AccessPolicy::new(&access);
         assert!(policy.protects_secrets(&LinkSecurity::new(Transport::Ble)));
-        assert!(!policy.protects_secrets(&LinkSecurity::new(Transport::Tcp)));
+        assert!(!policy.protects_secrets(&LinkSecurity::new(Transport::Ws)));
         assert!(policy.protects_secrets(&LinkSecurity {
             encrypted: true,
             authenticated: true,
-            ..LinkSecurity::new(Transport::Tcp)
+            ..LinkSecurity::new(Transport::Ws)
         }));
     }
 }
