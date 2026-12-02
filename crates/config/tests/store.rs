@@ -603,6 +603,192 @@ fn unknown_sections_survive_updates_byte_for_byte() {
 }
 
 #[test]
+fn refresh_preserves_unknown_sections_and_commits_an_empty_store() {
+    let mut store = open(Mem::new());
+    store.refresh().unwrap();
+    assert_eq!(store.section_count(), 0);
+    assert_eq!(store.generation(), Some(1));
+    let id = SectionId(0xDEAD_BEEF_0000_0001);
+    let payload = [0xff, 0x00, 0x1f];
+    store.set_raw(id, 99, &payload).unwrap();
+    let old = store.active_slot().unwrap();
+    let generation = store.generation().unwrap();
+    store.refresh().unwrap();
+    assert_ne!(store.active_slot().unwrap(), old);
+    assert_eq!(store.generation(), Some(generation + 1));
+    let mut data = [0; 8];
+    let info = store.read_raw(id, &mut data).unwrap().unwrap();
+    assert_eq!(info.version, 99);
+    assert_eq!(&data[..info.length], payload);
+    for damaged_slot in 0..2 {
+        let mut copy = Mem::new();
+        copy.as_bytes_mut()
+            .copy_from_slice(store.storage().as_bytes());
+        copy.as_bytes_mut()[damaged_slot * SLOT + 8] ^= 1;
+        let mut recovered = open(copy);
+        let info = recovered.read_raw(id, &mut data).unwrap().unwrap();
+        assert_eq!(info.version, 99);
+        assert_eq!(&data[..info.length], payload);
+    }
+}
+
+#[test]
+fn corrupt_active_after_open_refuses_updates_without_touching_fallback() {
+    use std::{cell::RefCell, rc::Rc};
+
+    #[derive(Clone)]
+    struct Shared(Rc<RefCell<Mem>>);
+
+    impl ConfigStorage for Shared {
+        type Error = MemoryError;
+        const ERASE_SIZE: usize = Mem::ERASE_SIZE;
+        const WRITE_SIZE: usize = Mem::WRITE_SIZE;
+
+        fn capacity(&self) -> usize {
+            self.0.borrow().capacity()
+        }
+
+        fn read(&mut self, offset: usize, output: &mut [u8]) -> Result<(), MemoryError> {
+            self.0.borrow_mut().read(offset, output)
+        }
+
+        fn write(&mut self, offset: usize, data: &[u8]) -> Result<(), MemoryError> {
+            self.0.borrow_mut().write(offset, data)
+        }
+
+        fn erase(&mut self, offset: usize, len: usize) -> Result<(), MemoryError> {
+            self.0.borrow_mut().erase(offset, len)
+        }
+    }
+
+    for (edit, damage) in (0..3).flat_map(|edit| (0..3).map(move |damage| (edit, damage))) {
+        let storage = Shared(Rc::new(RefCell::new(Mem::new())));
+        let mut store = ConfigStore::open(storage.clone()).unwrap();
+        let id = SectionId(0xdead_beef_0000_0001);
+        let older = [0x33, 0x44, 0x55, 0x66];
+        let newer = [0x11, 0x22, 0x33, 0x44];
+        store.set_raw(id, 1, &older).unwrap();
+        store.set_raw(id, 1, &newer).unwrap();
+        let active = store.active_slot().unwrap();
+        let fallback = 1 - active;
+        let before = {
+            let mut flash = storage.0.borrow_mut();
+            if damage == 1 {
+                let replacement = valid_image(
+                    store.generation().unwrap(),
+                    &[record(id.0, 1, &[0x11, 0x22, 0x33, 0x45])],
+                );
+                install(&mut flash, active, &replacement);
+            }
+            let bytes = flash.as_bytes_mut();
+            if damage == 0 {
+                let position = bytes[active * SLOT..(active + 1) * SLOT]
+                    .windows(newer.len())
+                    .position(|window| window == newer)
+                    .unwrap();
+                bytes[active * SLOT + position + 1] ^= 1;
+            } else if damage == 2 {
+                bytes[(active + 1) * SLOT - 1] ^= 1;
+            }
+            bytes[fallback * SLOT..(fallback + 1) * SLOT].to_vec()
+        };
+        let result = match edit {
+            0 => store.refresh(),
+            1 => store.set_raw(SectionId(123), 1, &[1]),
+            _ => store.remove_raw(id),
+        };
+        let expected = if damage == 0 {
+            ConfigError::CorruptStorage(Corruption::Crc)
+        } else {
+            ConfigError::VerifyFailed
+        };
+        assert_eq!(result, Err(expected));
+        assert_eq!(
+            &storage.0.borrow().as_bytes()[fallback * SLOT..(fallback + 1) * SLOT],
+            before
+        );
+        if damage == 1 {
+            storage.0.borrow_mut().as_bytes_mut()[active * SLOT + 8] ^= 1;
+        }
+        let mut recovered = ConfigStore::open(storage).unwrap();
+        if damage != 2 {
+            assert_eq!(recovered.open_state(), ConfigOpenState::Recovered);
+        }
+        let mut data = [0; 4];
+        let info = recovered.read_raw(id, &mut data).unwrap().unwrap();
+        assert_eq!(&data[..info.length], older);
+    }
+}
+
+#[test]
+fn corruption_during_refresh_does_not_commit_a_rechecksummed_copy() {
+    use std::{cell::RefCell, rc::Rc};
+
+    struct FaultAfterErase {
+        memory: Rc<RefCell<Mem>>,
+        corrupt_offset: Option<usize>,
+    }
+
+    impl ConfigStorage for FaultAfterErase {
+        type Error = MemoryError;
+        const ERASE_SIZE: usize = Mem::ERASE_SIZE;
+        const WRITE_SIZE: usize = Mem::WRITE_SIZE;
+
+        fn capacity(&self) -> usize {
+            self.memory.borrow().capacity()
+        }
+
+        fn read(&mut self, offset: usize, output: &mut [u8]) -> Result<(), MemoryError> {
+            self.memory.borrow_mut().read(offset, output)
+        }
+
+        fn write(&mut self, offset: usize, data: &[u8]) -> Result<(), MemoryError> {
+            self.memory.borrow_mut().write(offset, data)
+        }
+
+        fn erase(&mut self, offset: usize, len: usize) -> Result<(), MemoryError> {
+            let mut memory = self.memory.borrow_mut();
+            memory.erase(offset, len)?;
+            if let Some(position) = self.corrupt_offset.take() {
+                memory.as_bytes_mut()[position] ^= 1;
+            }
+            Ok(())
+        }
+    }
+
+    let mut store = open(Mem::new());
+    let id = SectionId(0xdead_beef_0000_0001);
+    let payload = [0x11, 0x22, 0x33, 0x44];
+    store.set_raw(id, 1, &payload).unwrap();
+    store.set_raw(id, 1, &payload).unwrap();
+    let active = store.active_slot().unwrap();
+    let mem = store.into_storage();
+    let position = mem.as_bytes()[active * SLOT..(active + 1) * SLOT]
+        .windows(payload.len())
+        .position(|window| window == payload)
+        .unwrap();
+    let shared = Rc::new(RefCell::new(mem));
+    let mut store = ConfigStore::open(FaultAfterErase {
+        memory: shared.clone(),
+        corrupt_offset: Some(active * SLOT + position + 1),
+    })
+    .unwrap();
+    assert_eq!(
+        store.refresh(),
+        Err(ConfigError::CorruptStorage(Corruption::Crc))
+    );
+    let target = 1 - active;
+    assert_ne!(
+        &shared.borrow().as_bytes()[(target + 1) * SLOT - 4..(target + 1) * SLOT],
+        &COMMIT_WORD.to_le_bytes()
+    );
+    assert!(matches!(
+        ConfigStore::open(store.into_storage()),
+        Err(ConfigError::CorruptStorage(Corruption::Crc))
+    ));
+}
+
+#[test]
 fn read_raw_reports_small_buffers() {
     let mut store = open(Mem::new());
     store.set(&connectivity(1)).unwrap();
@@ -1242,6 +1428,45 @@ fn base_config() -> Mem {
     base.set(&wifi(1)).unwrap();
     base.set(&connectivity(60)).unwrap();
     base.into_storage()
+}
+
+#[test]
+fn interrupted_refresh_preserves_active_and_unknown_sections() {
+    let mut store = open(base_config());
+    let id = SectionId(0xdead_beef_0000_0001);
+    let payload = [0xff, 0x00, 0x1f];
+    store.set_raw(id, 99, &payload).unwrap();
+    let base = store.into_storage();
+    let mut probe = open(clone(&base));
+    let before = probe.storage().bytes_written();
+    probe.refresh().unwrap();
+    let written = probe.storage().bytes_written() - before;
+    for (erase, budget) in (0..=written).map(|budget| (false, budget)).chain(
+        [0, 1, 4095, 4096, 8191, 8192]
+            .into_iter()
+            .map(|budget| (true, budget)),
+    ) {
+        let mut mem = clone(&base);
+        if erase {
+            mem.fail_erase_after(budget);
+        } else {
+            mem.fail_write_after(budget);
+        }
+        let mut store = open(mem);
+        let _ = store.refresh();
+        let mut mem = store.into_storage();
+        mem.clear_faults();
+        let mut recovered = open(mem);
+        assert_eq!(recovered.get::<WifiConfig>().unwrap(), Some(wifi(1)));
+        assert_eq!(
+            recovered.get::<ConnectivityConfig>().unwrap(),
+            Some(connectivity(60))
+        );
+        let mut raw = [0; 8];
+        let info = recovered.read_raw(id, &mut raw).unwrap().unwrap();
+        assert_eq!(info.version, 99);
+        assert_eq!(&raw[..info.length], payload);
+    }
 }
 
 #[test]

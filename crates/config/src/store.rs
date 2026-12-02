@@ -100,6 +100,7 @@ enum Edit {
     },
     Remove(SectionId),
     Clear,
+    Refresh,
 }
 
 /// Size of a `SectionRecord` array: head, ID, version and payload byte string.
@@ -133,8 +134,8 @@ where
 /// previous or the new configuration is loadable. Sections with unknown IDs are
 /// copied byte-for-byte on every update. The caller works with typed sections
 /// ([`get`](Self::get), [`set`](Self::set), [`remove`](Self::remove),
-/// [`clear`](Self::clear)) and never handles section IDs, record framing, CRCs,
-/// slots or generations.
+/// [`clear`](Self::clear), [`refresh`](Self::refresh)) and never handles
+/// section IDs, record framing or CRCs.
 ///
 /// # Transactions
 ///
@@ -142,7 +143,7 @@ where
 /// the active slot is never modified:
 ///
 /// ```text
-/// plan (exact CBOR sizes, nothing written; StorageFull / SectionTooLarge / TooManySections)
+/// validate the active slot and plan exact CBOR sizes (nothing written)
 ///  -> clear the inactive slot's commit word (program it to 0), then erase the slot
 ///  -> stream envelope, payload and records: the replaced section is encoded, all others copied byte-for-byte
 ///  -> write CRC
@@ -156,6 +157,11 @@ where
 /// possible number of programmed bytes (torn writes, including a torn commit
 /// word) and erased bytes, then reopening the store; the erase faults include
 /// documents that reach into the sector holding the commit word.
+/// Before modifying the fallback, every mutation revalidates the active slot
+/// and checks it against the cached metadata and CRC. It validates it again
+/// before committing the copied contents. This detects corruption present
+/// before the operation; corruption that occurs after the fallback is erased
+/// can still make both slots unusable.
 ///
 /// The generation is a `u32` inside the `ConfigPayload`. [`open`](Self::open)
 /// picks the committed, valid slot with the newest generation using wrap-safe
@@ -536,7 +542,8 @@ impl<S: ConfigStorage> ConfigStore<S> {
     /// [`ConfigError::SectionTooLarge`] above [`MAX_SECTION_PAYLOAD`](crate::MAX_SECTION_PAYLOAD),
     /// [`ConfigError::StorageFull`] when the resulting document does not fit a
     /// slot, [`ConfigError::TooManySections`] above [`MAX_SECTIONS`](crate::MAX_SECTIONS),
-    /// [`ConfigError::Storage`] when the backend fails and
+    /// [`ConfigError::Storage`] when the backend fails,
+    /// [`ConfigError::CorruptStorage`] when the active slot is invalid, and
     /// [`ConfigError::VerifyFailed`] when the read-back check of the written
     /// slot fails.
     pub fn set<T: ConfigSection>(&mut self, value: &T) -> Result<(), ConfigError<S::Error>> {
@@ -629,6 +636,25 @@ impl<S: ConfigStorage> ConfigStore<S> {
         self.commit(Edit::Clear, |_| Ok(()))
     }
 
+    /// Commits an unchanged copy of the active configuration to the other slot.
+    ///
+    /// Every section, including unknown versions and payloads, is copied
+    /// without decoding. The generation advances even when no sections are
+    /// present. On success the inactive slot is replaced by the current
+    /// contents; the previous active slot remains committed. This is not a
+    /// guarantee of physical erasure of data from flash.
+    /// The active slot is validated against its cached metadata and CRC
+    /// before the fallback slot is modified. If it has changed or become
+    /// invalid, the refresh fails without modifying the fallback.
+    ///
+    /// # Errors
+    ///
+    /// As [`set`](Self::set). A failed final commit may nevertheless have
+    /// reached flash; reopen the store before relying on its active state.
+    pub fn refresh(&mut self) -> Result<(), ConfigError<S::Error>> {
+        self.commit(Edit::Refresh, |_| Ok(()))
+    }
+
     fn commit<F>(&mut self, edit: Edit, fill: F) -> Result<(), ConfigError<S::Error>>
     where
         F: FnOnce(&mut SlotWriter<'_, S>) -> Result<(), EncodeError>,
@@ -657,6 +683,9 @@ impl<S: ConfigStorage> ConfigStore<S> {
             Some(active) => (1 - active.slot, Some(active)),
             None => (0, None),
         };
+        if let Some(active) = source {
+            self.validate_active(active)?;
+        }
         let new_record = match edit {
             Edit::Set { id, version, len } => record_total(record_len(id, version, len)),
             _ => 0,
@@ -794,6 +823,10 @@ impl<S: ConfigStorage> ConfigStore<S> {
             _ => return Err(ConfigError::VerifyFailed),
         }
 
+        if let Some(active) = source {
+            self.validate_active(active)?;
+        }
+
         // The commit word is written last: it makes the slot valid.
         let committed = self
             .storage
@@ -821,6 +854,21 @@ impl<S: ConfigStorage> ConfigStore<S> {
         self.damaged = false;
         Ok(())
     }
+
+    fn validate_active(&mut self, active: Active) -> Result<(), ConfigError<S::Error>> {
+        match inspect(
+            &mut self.storage,
+            active.slot * self.slot_size,
+            self.slot_size,
+            true,
+        )
+        .map_err(ConfigError::Storage)?
+        {
+            SlotState::Valid(info) if info == active.info => Ok(()),
+            SlotState::Invalid(reason) => Err(ConfigError::CorruptStorage(reason)),
+            SlotState::Valid(_) | SlotState::Uncommitted => Err(ConfigError::VerifyFailed),
+        }
+    }
 }
 
 fn log_edit(edit: &Edit) {
@@ -836,6 +884,7 @@ fn log_edit(edit: &Edit) {
         }
         Edit::Remove(id) => log::debug!(target: "config", "Committing section removal (id={})", id),
         Edit::Clear => log::debug!(target: "config", "Committing removal of all sections"),
+        Edit::Refresh => log::debug!(target: "config", "Refreshing configuration slot"),
     }
 }
 

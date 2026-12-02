@@ -14,7 +14,7 @@ Reviewed on 2026-11-30, schema version 1. The data is published as [`device-matr
 
 - **Altruist Urban** (esp32c6): Outdoor air-quality station: SDS011, BME280 and ICS-43434 microphone. The ROHI C6 pin map is taken from the upstream schematic and is not yet verified on hardware.
 - **Altruist Urban (legacy)** (esp32c3): Legacy ESP32-C3 variant of the Urban. The ROHI pin map is checked against the Urban pinout, but airalab/hardware documents only the ESP32-C6 board, so there is no upstream schematic for this variant.
-- **Altruist Insight** (esp32c6): Indoor station with an SCD41 CO2 sensor. ROHI provides headless SCD41 sensing and open BLE Control without Wi-Fi/IP; display support is not implemented. Board mapping, sensing and BLE are not verified on hardware.
+- **Altruist Insight** (esp32c6): Indoor station with an SCD41 CO2 sensor. ROHI provides headless sensing, open BLE Control, Wi-Fi/IP and NTP; display support is not implemented. Hardware operation is not verified.
 
 ## Firmware
 
@@ -25,7 +25,7 @@ Reviewed on 2026-11-30, schema version 1. The data is published as [`device-matr
 | altruist-firmware | other project | esp32c3, esp32c6 | <https://github.com/airalab/altruist-firmware> |
 
 - **ROHI altruist-urban**: Rust firmware of this repository, selected per chip by the `esp32c3` / `esp32c6` feature.
-- **ROHI altruist-insight**: Headless ESP32-C6 firmware: SCD41 sensing, configuration, RAM diagnostics and system actions over open BLE Control; no Wi-Fi/IP runtime.
+- **ROHI altruist-insight**: Headless ESP32-C6 firmware: SCD41 sensing, open BLE Control, Wi-Fi/IP, NTP, identity and RAM diagnostics; no telemetry uplink.
 - **altruist-firmware**: Independent PlatformIO firmware of the Altruist devices with its own feature set; ROHI has not assessed it and its claims are not ROHI support.
 
 ## Capabilities per board and firmware
@@ -264,6 +264,9 @@ Limitations of I²S microphone noise level:
 | SCD40 / SCD41 CO2 | documented | implemented | integrated | passing | none | not-built | **not-verified** | source [scd4x.rs](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), test [scd4x tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal/src/sensors/scd4x.rs), upstream [Insight SCD4x datasheet](https://github.com/airalab/hardware/blob/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight/Docs/Datasheets/CD_DS_SCD4x_Datasheet_D1.pdf), source [Insight C6 board module and I2C pin map](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/hal-esp/src/board/altruist_insight/mod.rs), source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | BLE control plane | documented | implemented | integrated | none | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
 | Persistent configuration store | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [rohi-config-esp](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/config-esp), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| Wi-Fi station and IP networking | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| Time synchronisation (NTP) | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| Device identity | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | Persistent logging | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | System actions | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | Display | documented | not-implemented | not-integrated | none | none | not-built | **not-verified** | upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
@@ -275,12 +278,25 @@ Limitations of SCD40 / SCD41 CO2:
 
 Limitations of BLE control plane:
 
-- Open BLE: no pairing, bonding, encryption or authentication. Nearby centrals can read diagnostics, change exposed settings and invoke system actions.
+- Open BLE: no pairing, bonding, encryption or authentication. Nearby centrals can change settings and provision identity; passive listeners can capture Wi-Fi and identity secrets.
 - Advertising, reconnects and Control actions require physical Insight verification; suitable only for a trusted, supervised MVP environment.
 
 Limitations of Persistent configuration store:
 
 - Only the configuration sections composed by Insight are exposed; flash persistence has not been verified on a board.
+
+Limitations of Wi-Fi station and IP networking:
+
+- Wi-Fi association, reconnect, BLE coexistence and shared radio heap have not been verified on Insight hardware.
+
+Limitations of Time synchronisation (NTP):
+
+- Uses fixed default public NTP servers; server configuration and hardware synchronization are not verified.
+
+Limitations of Device identity:
+
+- Provisioning uses open BLE and exposes the secret; no telemetry signer or uplink consumes the identity.
+- Successful erase rewrites both configuration slots, but interrupted erase can leave a recoverable identity and no physical secret destruction is guaranteed.
 
 Limitations of Persistent logging:
 
@@ -315,7 +331,7 @@ Limitations of Display:
 |----------|---------|---------|
 | Measure CO2 with Altruist Urban | **unsupported** | The Urban board carries no SCD4x. The firmware runs the SCD4x driver and would read a sensor wired to the I²C bus, but no wiring is documented upstream and nothing was verified. |
 | Measure environmental noise with ROHI | **partial** | The Urban microphone yields unweighted dB SPL from the nominal ICS-43434 sensitivity. There is no per-device calibration and no A-weighting, so it is not dBA and not comparable to a calibrated sound level meter. |
-| Run ROHI on Altruist Insight | **partial** | The headless altruist-insight firmware integrates SCD41 sensing and open BLE Control without Wi-Fi/IP. Display support is absent, and sensing, BLE advertising and actions are not verified on hardware. |
+| Run ROHI on Altruist Insight | **partial** | The headless altruist-insight firmware integrates SCD41 sensing, open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are absent; hardware operation remains unverified. |
 | Build a water-quality monitor with existing ROHI firmware | **unsupported** | ROHI has no water-quality sensor driver (pH, turbidity, conductivity, temperature probes), no such board and no firmware. A new device would reuse the SDK services but needs all sensing work. |
 
 Still missing for "Measure CO2 with Altruist Urban":
