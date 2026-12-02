@@ -206,16 +206,6 @@ fn unit(unit: Unit) -> pb::Unit {
     }
 }
 
-#[cfg(test)]
-mod unit_tests {
-    use super::*;
-
-    #[test]
-    fn ohms_are_mapped_to_the_wire_unit() {
-        assert_eq!(unit(Unit::Ohms), pb::Unit::Ohms);
-    }
-}
-
 pub(crate) fn field(field: &FieldDescriptor) -> pb::FieldDescriptor {
     pb::FieldDescriptor {
         id: field.id,
@@ -422,5 +412,15 @@ pub(crate) fn action_info(
             ActionAccess::Mutate => pb::ActionAccess::Mutate,
             ActionAccess::Provision => pb::ActionAccess::Provision,
         },
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn ohms_are_mapped_to_the_wire_unit() {
+        assert_eq!(unit(Unit::Ohms), pb::Unit::Ohms);
     }
 }
