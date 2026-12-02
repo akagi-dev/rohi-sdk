@@ -317,6 +317,9 @@ impl Calibration {
     }
 
     fn compensate(&self, raw: &Raw) -> Option<Reading> {
+        if raw.t == 0x80000 || raw.p == 0x80000 || raw.h == 0x8000 {
+            return None;
+        }
         let d = raw.t as f32 / 131072.0 - self.t1 as f32 / 8192.0;
         let fine = (raw.t as f32 / 16384.0 - self.t1 as f32 / 1024.0) * self.t2 as f32
             + d * d * self.t3 as f32 * 16.0;
@@ -773,13 +776,15 @@ mod tests {
     }
 
     #[test]
-    fn midpoint_adcs_are_valid_measurements() {
+    fn skipped_adcs_are_invalid() {
         let (a, b, c) = coeffs();
         let cal = Calibration::parse(&a, &b, &c);
         for (start, end) in [(2, 5), (5, 8), (8, 10)] {
             let mut d = field(0, 1);
             d[start..end].fill(0);
             d[start] = 0x80;
+            assert!(cal.compensate(&Raw::parse(&d)).is_none());
+            d[end - 1] = if end - start == 3 { 0x10 } else { 1 };
             assert!(cal.compensate(&Raw::parse(&d)).is_some());
         }
 
@@ -791,11 +796,10 @@ mod tests {
         driver.i2c.push_read(&[0, 0]);
         driver.i2c.push_read(&d);
         driver.i2c.push_read(&[0, 0x10, 1]);
-        let reading = block_on(driver.measure()).unwrap();
-        assert!((reading.temperature - 26.54536).abs() < 0.001);
-        assert!((reading.pressure - 81799.98).abs() < 0.1);
-        assert!((reading.humidity - 60.94434).abs() < 0.001);
-        assert_eq!(reading.gas_resistance, None);
+        let clock = FixedClock(MonotonicTimestamp::from_millis(42));
+        let error = block_on(driver.sample(&clock)).unwrap_err();
+        assert_eq!(error, Error::InvalidData);
+        assert_eq!(error.code(), SensorErrorCode::InvalidData);
     }
 
     #[test]
