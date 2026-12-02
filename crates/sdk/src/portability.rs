@@ -121,7 +121,7 @@
 //! | `rohi-net-esp` | `heap-stats` | track the minimum free wireless heap (small runtime overhead); enabled by the firmware |
 //! | `rohi-net` | `testing` | in-memory `IpBackend` (`rohi_net::testing`) for host tests; not for firmware |
 //!
-//! **Network stack features.** `embassy-net` is built with `ws`, `udp`, `dns`,
+//! **Network stack features.** `embassy-net` is built with `tcp`, `udp`, `dns`,
 //! `dhcpv4` and `medium-ethernet` (the Ethernet medium is what `esp-radio`
 //! uses). Platform and network protocol features are enabled only when a
 //! current SDK component uses them; a change that needs another feature (IPv6,
