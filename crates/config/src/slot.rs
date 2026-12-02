@@ -147,7 +147,7 @@ pub(crate) struct Entry {
 }
 
 /// Walks the `SectionRecord` byte strings of a `ConfigPayload`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Records {
     pos: usize,
     end: usize,
@@ -201,12 +201,13 @@ impl Records {
 }
 
 /// A fully validated slot.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SlotInfo {
     pub generation: u32,
     pub records: Records,
     pub sections: usize,
     pub payload_len: usize,
+    pub crc: u32,
 }
 
 pub(crate) enum SlotState {
@@ -291,6 +292,7 @@ fn parse_slot<S: ConfigStorage>(
         records,
         sections,
         payload_len,
+        crc: stored_crc,
     })
 }
 

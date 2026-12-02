@@ -65,6 +65,7 @@ dependencies = [
  "esp-hal",
  "esp-println",
  "esp-rtos",
+ "heapless 0.9.4",
  "log",
  "rohi-sdk",
  "static_cell",
