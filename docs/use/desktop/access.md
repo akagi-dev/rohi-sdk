@@ -98,8 +98,8 @@ A factory reset restores the platform defaults and removes the key. The host def
 Urban ESP defaults to `private` on the wildcard address and waits for Wi-Fi/IP before accepting connections.
 
 The rename from `tcp_*` to `ws_*` preserves the stored section version, numeric field IDs and private PSK section ID,
-so existing stored configuration and keys remain usable. Use the current names when addressing fields and actions;
-this is not a promise of aliases for old JSON names.
+so existing stored configuration and keys remain usable. JSON configuration imports must use the current `ws_*` field
+names; the CLI does not accept the former `tcp_*` names as aliases.
 
 `requests` counts the requests the device handled since boot, including those refused by the access mode; `errors` counts
 failures (a broken record, an I/O error, a handshake that did not authenticate), each once. A refused request is not an
