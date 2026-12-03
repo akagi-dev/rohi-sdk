@@ -245,6 +245,7 @@ mod tests {
         let services = Box::leak(Box::new(Services {
             sensors: SensorsService(runtime::measurements()),
             scd41: crate::sensor::Scd41Service(runtime::measurements()),
+            bme680: crate::sensor::Bme680Service(runtime::measurements()),
             logging: logging::LOGGING.service(),
             identity: IdentityService(&*owner),
             wireless: Startup::new(
