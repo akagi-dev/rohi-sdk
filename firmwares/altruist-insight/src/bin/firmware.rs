@@ -56,7 +56,9 @@ async fn main(spawner: Spawner) -> ! {
     esp_rtos::start(TimerGroup::new(runtime.timg0).timer0, runtime.sw_interrupt);
     let config = esp::configuration(runtime.flash);
     esp::start_runtime(spawner);
-    esp::start_control(spawner, &mut wireless, config);
+    let ble = esp::init_ble(&mut wireless, config);
+    let (network_started, time_started) = esp::start_network(spawner, &mut wireless, config);
+    esp::start_control(spawner, ble, config, !network_started, !time_started);
     match AltruistInsight::new(hardware) {
         Ok(board) => esp::start_sensors(spawner, board),
         Err(error) => {

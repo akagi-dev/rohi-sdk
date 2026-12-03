@@ -16,7 +16,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! ESP32-C6 backends: BLE only, configuration flash, serial and sensors.
+//! ESP32-C6 backends for BLE, Wi-Fi, NTP, configuration flash, serial and sensors.
 
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_executor::Spawner;
@@ -26,13 +26,16 @@ use esp_hal::Async;
 use esp_hal::i2c::master::I2c;
 use log::{Log, Metadata, Record};
 use rohi_sdk::ble::ControlBle;
-use rohi_sdk::control::{ControlHub, Controller, OpenPolicy};
+use rohi_sdk::control::{AccessPolicy, ControlAccess, ControlHub, Controller};
 use rohi_sdk::esp::config::EspConfigStorage;
 use rohi_sdk::esp::config::esp::{esp_storage::FlashStorage, partition_region};
 use rohi_sdk::esp::hal::board::altruist_insight::AltruistInsight;
-use rohi_sdk::esp::net::{BleResources, BleRunner, EspBle, EspWireless};
+use rohi_sdk::esp::net::{
+    BleResources, BleRunner, EspBle, EspBleStatus, EspWifi, EspWireless, NetRunner,
+};
 use rohi_sdk::hal::runtime::{Runner, RunnerConfig, TimeoutI2c};
 use rohi_sdk::hal::sensors::{bme680, scd4x};
+use rohi_sdk::net::{ManagerConfig, NetworkHandle, WifiManager};
 use rohi_sdk::sensors::SensorKind;
 use static_cell::StaticCell;
 
@@ -46,16 +49,29 @@ type SensorI2c = TimeoutI2c<I2cDevice<'static, RawMutex, I2c<'static, Async>>, D
 type Transport = EspBle<4, 4>;
 type RadioRunner = BleRunner<4, 4, 1, 2, 24, 4>;
 type RadioResources = BleResources<4, 4, 1, 2, 24, 4>;
+type BleStatus = EspBleStatus<4, 4>;
+type NetResources = rohi_sdk::esp::net::NetResources<
+    { 2 + 1 + rohi_sdk::esp::net::STACK_INTERNAL_SOCKETS },
+    2,
+    1024,
+    1024,
+    1,
+    128,
+>;
+type Ip = rohi_sdk::esp::net::EspIp<2, 1024, 1024, 1, 128>;
 
 static I2C_BUS: StaticCell<SharedI2c> = StaticCell::new();
 static CONFIG: StaticCell<Configuration<Storage>> = StaticCell::new();
-static SERVICES: StaticCell<Services<Storage>> = StaticCell::new();
+static SERVICES: StaticCell<Services<Storage, BleStatus>> = StaticCell::new();
 static BLE: StaticCell<RadioResources> = StaticCell::new();
+static NET: StaticCell<NetResources> = StaticCell::new();
+static IP: StaticCell<Ip> = StaticCell::new();
 static HUB: ControlHub<'static, 1> = ControlHub::new();
+static ACCESS: ControlAccess = ControlAccess::new(|_| false);
 
 /// Wireless allocator capacity, conservative until measured on an Insight.
 ///
-/// Only BLE is initialized; the Wi-Fi and IP startup methods are never called.
+/// Shared by BLE and Wi-Fi; coexistence and high-water marks are unverified.
 pub const WIRELESS_HEAP_SIZE: usize = 112 * 1024;
 
 /// Opens the independent configuration partition and publishes its settings.
@@ -99,29 +115,73 @@ pub fn start_sensors(spawner: Spawner, board: AltruistInsight) {
     }
 }
 
-/// Starts open BLE control without starting a Wi-Fi driver or IP stack.
+/// Initializes BLE before Wi-Fi can consume the shared radio heap.
+pub fn init_ble(
+    wireless: &mut EspWireless,
+    config: &'static Configuration<Storage>,
+) -> Option<(Transport, RadioRunner)> {
+    match wireless.ble(
+        BLE_CONFIG.with_settings(config.ble()),
+        BLE.init(Default::default()),
+    ) {
+        Ok(parts) => Some(parts),
+        Err(error) => {
+            log::error!(target: "ble", "Control unavailable (err={error})");
+            None
+        }
+    }
+}
+
+/// Starts open BLE control over the initialized peripheral.
 pub fn start_control(
+    spawner: Spawner,
+    ble: Option<(Transport, RadioRunner)>,
+    config: &'static Configuration<Storage>,
+    network_failed: bool,
+    time_failed: bool,
+) {
+    if let Some((transport, runner)) = ble {
+        let device = crate::control::device(
+            &SERVICES,
+            Platform {
+                config,
+                reboot: runtime::request_reboot,
+                boot_report: || Some(rohi_sdk::esp::crash::report()),
+            },
+            transport.status(),
+            network_failed,
+            time_failed,
+        );
+        let radio_started = runtime::spawn(spawner, "ble", radio_task(runner));
+        let control_started = runtime::spawn(spawner, "control", control_task(device));
+        let link_started = runtime::spawn(spawner, "ble_control", ble_task(transport));
+        if radio_started && control_started && link_started {
+            log::info!(target: "ble", "Control started");
+        }
+    }
+}
+
+/// Starts Wi-Fi, the IP runner and background NTP without blocking sensing.
+pub fn start_network(
     spawner: Spawner,
     wireless: &mut EspWireless,
     config: &'static Configuration<Storage>,
-) {
-    match wireless.ble(BLE_CONFIG, BLE.init(Default::default())) {
-        Ok((transport, runner)) => {
-            let device = crate::control::device(
-                &SERVICES,
-                Platform {
-                    config,
-                    reboot: runtime::request_reboot,
-                    boot_report: || Some(rohi_sdk::esp::crash::report()),
-                },
-            );
-            runtime::spawn(spawner, "ble", radio_task(runner));
-            runtime::spawn(spawner, "control", control_task(device));
-            runtime::spawn(spawner, "ble_control", ble_task(transport));
-            log::info!(target: "ble", "Control started");
+) -> (bool, bool) {
+    match wireless.wifi(NET.init(NetResources::new())) {
+        Ok((backend, runner, ip)) => {
+            let network = NetworkHandle::new(IP.init(ip));
+            let net_started = runtime::spawn(spawner, "net", net_task(runner));
+            let wifi_started = runtime::spawn(spawner, "wifi", wifi_task(backend, config));
+            if net_started && wifi_started {
+                let time_started = runtime::spawn(spawner, "ntp", ntp_task(network));
+                (true, time_started)
+            } else {
+                (false, false)
+            }
         }
         Err(error) => {
-            log::error!(target: "ble", "Control unavailable (err={error})");
+            log::error!(target: "wifi", "Network unavailable (err={error})");
+            (false, false)
         }
     }
 }
@@ -221,6 +281,24 @@ async fn ble_task(transport: Transport) {
 }
 
 #[embassy_executor::task]
-async fn control_task(device: InsightDevice<Storage>) {
-    HUB.serve(&Controller::new(device, OpenPolicy)).await
+async fn control_task(device: InsightDevice<Storage, BleStatus>) {
+    HUB.serve(&Controller::new(device, AccessPolicy::new(&ACCESS)))
+        .await
+}
+
+#[embassy_executor::task]
+async fn net_task(runner: NetRunner) {
+    runner.run().await
+}
+
+#[embassy_executor::task]
+async fn wifi_task(backend: EspWifi, config: &'static Configuration<Storage>) {
+    WifiManager::new(backend, Delay, config.wifi(), ManagerConfig::DEFAULT)
+        .run()
+        .await
+}
+
+#[embassy_executor::task]
+async fn ntp_task(network: NetworkHandle<'static, Ip>) {
+    crate::time::run(network).await
 }
