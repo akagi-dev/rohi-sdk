@@ -398,7 +398,7 @@ async fn plan<T: ClientTransport>(
                     let config = schema
                         .fields
                         .iter()
-                        .find(|config| config.field.name == name)
+                        .find(|config| config.field.name == *name)
                         .ok_or_else(|| {
                             let names: Vec<&str> = schema
                                 .fields
@@ -647,38 +647,4 @@ fn partial(
         pending: pending.iter().map(|plan| plan.section.clone()).collect(),
         source,
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn schema(names: &[&str]) -> ConfigSchema {
-        ConfigSchema {
-            section: SectionInfo {
-                id: 1,
-                name: "control".into(),
-                version: 1,
-            },
-            fields: names
-                .iter()
-                .enumerate()
-                .map(|(index, name)| ConfigField {
-                    field: FieldDescriptor {
-                        id: index as u32,
-                        name: (*name).into(),
-                        kind: ValueKind::String,
-                        unit: String::new(),
-                        variants: Vec::new(),
-                        variant_values: Vec::new(),
-                        selection: None,
-                    },
-                    writable: true,
-                    secret: false,
-                    optional: true,
-                })
-                .collect(),
-        }
-    }
 }
