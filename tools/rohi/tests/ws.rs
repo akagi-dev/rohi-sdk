@@ -470,6 +470,43 @@ async fn secure_handshake_and_records_are_each_one_binary_message() {
 }
 
 #[tokio::test]
+async fn maximum_secure_record_and_coalesced_frames_preserve_boundaries() {
+    let (listener, endpoint) = listener().await;
+    let (ready, partial) = tokio::sync::oneshot::channel();
+    let (proceed, continue_reading) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        upgrade(&mut stream).await;
+        let mut channel = server_handshake(&mut stream, &KEY).await.unwrap();
+        let first = frame(true, 2, &seal(&mut channel, &vec![0x52; MAX_RESPONSE_LEN]));
+        stream.write_all(&first[..first.len() - 1]).await.unwrap();
+        ready.send(()).unwrap();
+        continue_reading.await.unwrap();
+        let mut rest = first[first.len() - 1..].to_vec();
+        rest.extend(frame(true, 9, b"ping"));
+        rest.extend(frame(true, 2, &seal(&mut channel, b"next")));
+        stream.write_all(&rest).await.unwrap();
+        let (opcode, data, _) = read_frame(&mut stream).await;
+        assert_eq!((opcode, data), (10, b"ping".to_vec()));
+    });
+    let key = WsKey::from_bytes(KEY).unwrap();
+    let mut link = WsLink::connect_secure(&endpoint, WAIT, &key).await.unwrap();
+    partial.await.unwrap();
+    assert!(
+        timeout(Duration::from_millis(30), link.recv())
+            .await
+            .is_err()
+    );
+    proceed.send(()).unwrap();
+    assert_eq!(
+        timeout(WAIT, link.recv()).await.unwrap().unwrap(),
+        vec![0x52; MAX_RESPONSE_LEN]
+    );
+    assert_eq!(timeout(WAIT, link.recv()).await.unwrap().unwrap(), b"next");
+    timeout(WAIT, server).await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn wrong_keys_never_authenticate() {
     let (listener, endpoint) = listener().await;
     let server = tokio::spawn(async move {

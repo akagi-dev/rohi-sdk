@@ -48,6 +48,7 @@ use crate::session::{ClientTransport, Framing};
 
 const MAX_HTTP_HEADER: usize = 4096;
 const MAX_MESSAGE: usize = MAX_RESPONSE_LEN + RECORD_HEADER_LEN + TAG_LEN;
+const MAX_FRAME_BUFFER: usize = MAX_MESSAGE + 10;
 
 /// A connected WebSocket device.
 pub struct WsLink {
@@ -452,7 +453,16 @@ impl WsLink {
                 continue;
             }
             let mut chunk = [0; 512];
-            let read = self.stream.read(&mut chunk).await.map_err(link_error)?;
+            let remaining = MAX_FRAME_BUFFER
+                .checked_sub(self.buffer.len())
+                .filter(|&remaining| remaining > 0)
+                .ok_or_else(|| protocol("WebSocket receive buffer limit exceeded"))?;
+            let limit = chunk.len().min(remaining);
+            let read = self
+                .stream
+                .read(&mut chunk[..limit])
+                .await
+                .map_err(link_error)?;
             if read == 0 {
                 self.closed = true;
                 return Err(link_error("connection closed"));
@@ -523,5 +533,48 @@ impl ClientTransport for WsLink {
             self.closed = true;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn receive_buffer_never_reads_beyond_the_frame_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut buffer = vec![0x82, 126];
+        buffer.extend_from_slice(&(MAX_MESSAGE as u16).to_be_bytes());
+        buffer.extend_from_slice(&vec![0x42; MAX_MESSAGE - 1]);
+        let mut link = WsLink {
+            stream: client,
+            buffer,
+            fragments: Vec::new(),
+            fragmented: false,
+            closed: false,
+            pending: Vec::new(),
+            written: 0,
+            channel: None,
+        };
+        let mut bytes = vec![0x42];
+        bytes.extend_from_slice(&[0x82, 1, 0x43].repeat(170));
+        peer.write_all(&bytes).await.unwrap();
+        let mut peek = [0; 512];
+        timeout(Duration::from_secs(5), async {
+            while link.stream.peek(&mut peek).await.unwrap() < bytes.len() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(link.read_message().await.unwrap(), vec![0x42; MAX_MESSAGE]);
+        assert!(link.buffer.len() <= MAX_FRAME_BUFFER - (MAX_MESSAGE + 4));
+        assert_eq!(link.read_message().await.unwrap(), [0x43]);
     }
 }
