@@ -191,7 +191,7 @@ mod tests {
     use super::*;
     use rohi_sdk::sensors::{
         Bme680Update, Celsius, MeasurementStore, MeasurementUpdate, Ohms, Pascal, Ppm,
-        RelativeHumidity, Scd4xUpdate, SensorEvent,
+        RelativeHumidity, Scd4xUpdate, SensorErrorStage, SensorEvent,
     };
     use rohi_sdk::service::Value;
     use rohi_sdk::time::MonotonicTimestamp;
@@ -233,6 +233,7 @@ mod tests {
         }
         store.apply(SensorEvent::Error {
             sensor: SensorKind::Scd4x,
+            stage: SensorErrorStage::Acquisition,
             error: SensorErrorCode::Timeout,
             timestamp: time,
         });

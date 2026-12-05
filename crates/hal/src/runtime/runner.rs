@@ -80,7 +80,10 @@ use core::fmt::Debug;
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use embedded_hal_async::delay::DelayNs;
 use rohi_sensors::runtime::Reporter;
-use rohi_sensors::{MeasurementUpdate, SensorErrorCode, SensorKind, SensorState};
+use rohi_sensors::{
+    MeasurementUpdate, SensorErrorCode, SensorErrorStage, SensorKind, SensorState,
+    TimestampedSample,
+};
 use rohi_time::{Backoff, Clock};
 
 use crate::pipeline::{MeasurementPipeline, ProcessContext, ProcessResult};
@@ -108,7 +111,7 @@ pub trait SensorDriver {
 
     /// Raw observation produced by [`SensorDriver::sample`], the input of the
     /// [`MeasurementPipeline`] of the [`Runner`].
-    type Sample;
+    type Sample: TimestampedSample;
 
     /// Driver error.
     type Error: DriverError;
@@ -419,11 +422,13 @@ where
         let context = ProcessContext {
             sensor: D::KIND,
             sequence: self.sequence,
-            timestamp: self.reporter.clock().now(),
+            timestamp: sample.timestamp(),
         };
         self.sequence = self.sequence.wrapping_add(1);
         match self.pipeline.run(sample, &context) {
-            ProcessResult::Output(measurement) => self.reporter.measurement(measurement.into()),
+            ProcessResult::Output(measurement) => self
+                .reporter
+                .measurement(measurement.into().with_timestamp(context.timestamp)),
             ProcessResult::Dropped(reason) => log::debug!(
                 target: "sensor",
                 "Measurement dropped (sensor={} reason={})",
@@ -437,7 +442,8 @@ where
                     D::KIND.tag(),
                     error.reason
                 );
-                self.reporter.error(error.code);
+                self.reporter
+                    .error_at_stage(SensorErrorStage::Processing, error.code);
             }
         }
     }
@@ -562,10 +568,10 @@ mod tests {
             r
         }
 
-        async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<Bmx280Update>, FakeError> {
+        async fn sample<C: Clock>(&mut self, _: &C) -> Result<Option<Bmx280Update>, FakeError> {
             let r = self.samples[self.sample_at.min(S - 1)];
             self.sample_at += 1;
-            r.map(|v| v.map(|t| Bmx280Update::bmp280(Celsius(t), Pascal(100_000.0), clock.now())))
+            r.map(|v| v.map(|t| Bmx280Update::bmp280(Celsius(t), Pascal(100_000.0), ACQUIRED_AT)))
         }
 
         fn initial_delay_ms(&self) -> u32 {
@@ -578,6 +584,7 @@ mod tests {
     }
 
     type Bus = EventBus<NoopRawMutex, 32>;
+    const ACQUIRED_AT: MonotonicTimestamp = MonotonicTimestamp::from_millis(3);
 
     fn drain(bus: &Bus) -> std::vec::Vec<SensorEvent> {
         let mut v = std::vec::Vec::new();
@@ -667,6 +674,14 @@ mod tests {
             block_on(r.step());
         }
         let events = drain(&bus);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            SensorEvent::Error {
+                stage: SensorErrorStage::Acquisition,
+                error: SensorErrorCode::Bus,
+                ..
+            }
+        )));
         assert_eq!(
             states(&events),
             [SensorState::Initializing, SensorState::Degraded]
@@ -968,6 +983,7 @@ mod tests {
                 }),
                 _ => {
                     input.temperature = Celsius(input.temperature.0 + 100.0);
+                    input.timestamp = MonotonicTimestamp::from_millis(7);
                     ProcessResult::Output(input)
                 }
             }
@@ -1008,7 +1024,12 @@ mod tests {
         let mut r = scripted_runner(&bus, [Ok(Some(20.0)); 5]);
         block_on(r.step()); // detect
         block_on(r.step());
-        assert_eq!(temperatures(&drain(&bus)), [120.0]);
+        let events = drain(&bus);
+        assert_eq!(temperatures(&events), [120.0]);
+        let SensorEvent::Measurements(update) = events[1] else {
+            panic!("expected a measurement");
+        };
+        assert_eq!(update.timestamp(), ACQUIRED_AT);
     }
 
     #[test]
@@ -1061,6 +1082,7 @@ mod tests {
                 .filter(|e| matches!(
                     e,
                     SensorEvent::Error {
+                        stage: SensorErrorStage::Processing,
                         error: SensorErrorCode::InvalidData,
                         ..
                     }
@@ -1084,9 +1106,12 @@ mod tests {
         }
         let seen: std::vec::Vec<_> = r.pipeline.seen.iter().map(|(s, _, _)| *s).collect();
         assert_eq!(seen, [0, 1, 2]);
-        assert!(r.pipeline.seen.iter().all(|(_, t, k)| {
-            *t == MonotonicTimestamp::from_millis(5) && *k == SensorKind::Bmx280
-        }));
+        assert!(
+            r.pipeline
+                .seen
+                .iter()
+                .all(|(_, t, k)| { *t == ACQUIRED_AT && *k == SensorKind::Bmx280 })
+        );
     }
 
     #[test]

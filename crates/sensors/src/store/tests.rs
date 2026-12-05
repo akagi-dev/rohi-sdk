@@ -68,6 +68,7 @@ fn state(sensor: SensorKind, state: SensorState, at: u64) -> SensorEvent {
 fn error(sensor: SensorKind, error: SensorErrorCode, at: u64) -> SensorEvent {
     SensorEvent::Error {
         sensor,
+        stage: crate::SensorErrorStage::Acquisition,
         error,
         timestamp: ts(at),
     }

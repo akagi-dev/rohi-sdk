@@ -385,13 +385,35 @@ pub enum MeasurementUpdate {
     Bme680(Bme680Update),
 }
 
+/// A raw sample carrying the time at which the driver acquired it.
+pub trait TimestampedSample {
+    /// The original acquisition timestamp.
+    fn timestamp(&self) -> MonotonicTimestamp;
+}
+
 macro_rules! update_into_measurement {
     ($($variant:ident($update:ty)),+ $(,)?) => {
         $(impl From<$update> for MeasurementUpdate {
             fn from(update: $update) -> Self {
                 Self::$variant(update)
             }
+        }
+
+        impl TimestampedSample for $update {
+            fn timestamp(&self) -> MonotonicTimestamp {
+                self.timestamp
+            }
         })+
+
+        impl MeasurementUpdate {
+            /// Set the observation time to the original acquisition timestamp.
+            pub fn with_timestamp(mut self, timestamp: MonotonicTimestamp) -> Self {
+                match &mut self {
+                    $(Self::$variant(update) => update.timestamp = timestamp,)+
+                }
+                self
+            }
+        }
     };
 }
 
@@ -436,6 +458,21 @@ impl MeasurementUpdate {
     }
 }
 
+impl TimestampedSample for MeasurementUpdate {
+    fn timestamp(&self) -> MonotonicTimestamp {
+        MeasurementUpdate::timestamp(self)
+    }
+}
+
+/// The stage at which a sensor operation failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SensorErrorStage {
+    /// The driver failed to initialize or acquire a sample.
+    Acquisition,
+    /// A processor failed after the driver acquired a sample.
+    Processing,
+}
+
 /// An event published by a sensor task and consumed by the
 /// [`MeasurementStore`](crate::MeasurementStore).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -455,6 +492,8 @@ pub enum SensorEvent {
     Error {
         /// The sensor.
         sensor: SensorKind,
+        /// The source of the error.
+        stage: SensorErrorStage,
         /// Error code.
         error: SensorErrorCode,
         /// Time of the error.

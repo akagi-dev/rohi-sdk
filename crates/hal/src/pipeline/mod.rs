@@ -110,7 +110,7 @@ pub struct ProcessContext {
     /// Number of measurements the runner has handed to the pipeline before
     /// this one, wrapping.
     pub sequence: u32,
-    /// Time at which the measurement was taken from the driver.
+    /// Acquisition time carried by the driver's sample, not processing time.
     pub timestamp: MonotonicTimestamp,
 }
 

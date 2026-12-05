@@ -44,7 +44,7 @@
 //! use rohi_time::MonotonicTimestamp;
 //! use rohi_sensors::{
 //!     Celsius, MeasurementState, MeasurementStore, MeasurementUpdate,
-//!     Pascal, SensorErrorCode, SensorEvent, SensorKind, Bmx280Update,
+//!     Pascal, SensorErrorCode, SensorErrorStage, SensorEvent, SensorKind, Bmx280Update,
 //! };
 //!
 //! let mut store = MeasurementStore::new();
@@ -72,6 +72,7 @@
 //! // An error marks the measurement as failed and keeps the last valid value.
 //! store.apply(SensorEvent::Error {
 //!     sensor: SensorKind::Bmx280,
+//!     stage: SensorErrorStage::Acquisition,
 //!     error: SensorErrorCode::Bus,
 //!     timestamp: MonotonicTimestamp::from_millis(70_000),
 //! });

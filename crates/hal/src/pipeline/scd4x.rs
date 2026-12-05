@@ -24,13 +24,15 @@
 //!
 //! * [`Scd4xValidation`] fails a non-finite value as
 //!   [`SensorErrorCode::InvalidData`] and drops a value outside the physical
-//!   range (humidity outside 0..=100 %, temperature outside
-//!   [`TEMPERATURE_RANGE_C`]).
+//!   range (CO₂ outside `(0, 40_000]` ppm, humidity outside 0..=100 %,
+//!   temperature outside [`TEMPERATURE_RANGE_C`]).
 //! * [`Scd4xCompensation`] removes a constant self-heating offset from the
 //!   temperature and recomputes the relative humidity for the corrected
 //!   temperature at constant absolute humidity (Magnus formula). The offset is
 //!   [`Scd4xPipelineConfig::temperature_offset_c`], 0 by default, and with 0
-//!   the values pass through exactly as the driver produced them.
+//!   the values pass through exactly as the driver produced them. With a
+//!   validated input, an invalid offset fails processing, and compensated
+//!   values outside the temperature or humidity range are dropped, not clamped.
 //!
 //! The default configuration is not tuned for any board: no offset has been
 //! measured on hardware.
@@ -69,11 +71,19 @@ use crate::pipeline::{Chain, DropReason, ProcessContext, ProcessError, ProcessRe
 /// range of the sensor.
 pub const TEMPERATURE_RANGE_C: RangeInclusive<f32> = -10.0..=60.0;
 
+// Same upper limit as the driver; zero means there is no valid reading yet.
+const MAX_CO2_PPM: f32 = 40_000.0;
+const MAX_OFFSET_C: f32 = *TEMPERATURE_RANGE_C.end() - *TEMPERATURE_RANGE_C.start();
+const HUMIDITY_RANGE_PERCENT: RangeInclusive<f32> = 0.0..=100.0;
+
 /// Configuration of [`Scd4xCompensation`], supplied when the pipeline is
 /// built.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scd4xPipelineConfig {
     /// Self-heating of the sensor in °C, subtracted from the temperature.
+    ///
+    /// Must be finite, nonnegative, and no larger than the span of
+    /// [`TEMPERATURE_RANGE_C`].
     pub temperature_offset_c: f32,
 }
 
@@ -114,7 +124,11 @@ impl Processor for Scd4xValidation {
                 reason: "non-finite value",
             });
         }
-        if !TEMPERATURE_RANGE_C.contains(&temperature) || !(0.0..=100.0).contains(&humidity) {
+        if co2 <= 0.0
+            || co2 > MAX_CO2_PPM
+            || !TEMPERATURE_RANGE_C.contains(&temperature)
+            || !HUMIDITY_RANGE_PERCENT.contains(&humidity)
+        {
             return ProcessResult::Dropped(DropReason("value out of range"));
         }
         ProcessResult::Output(input)
@@ -146,15 +160,33 @@ impl Processor for Scd4xCompensation {
     type Output = Scd4xUpdate;
 
     fn process(&mut self, input: Scd4xUpdate, _: &ProcessContext) -> ProcessResult<Scd4xUpdate> {
+        if !(0.0..=MAX_OFFSET_C).contains(&self.offset_c) {
+            return ProcessResult::Failed(ProcessError {
+                code: SensorErrorCode::InvalidData,
+                reason: "invalid temperature offset",
+            });
+        }
         if self.offset_c == 0.0 {
             return ProcessResult::Output(input);
         }
         let corrected = input.temperature.0 - self.offset_c;
+        if !TEMPERATURE_RANGE_C.contains(&corrected) {
+            return ProcessResult::Dropped(DropReason("compensated temperature out of range"));
+        }
         let humidity = input.humidity.0 * saturation_pressure_hpa(input.temperature.0)
             / saturation_pressure_hpa(corrected);
+        if !humidity.is_finite() {
+            return ProcessResult::Failed(ProcessError {
+                code: SensorErrorCode::InvalidData,
+                reason: "non-finite compensated humidity",
+            });
+        }
+        if !HUMIDITY_RANGE_PERCENT.contains(&humidity) {
+            return ProcessResult::Dropped(DropReason("compensated humidity out of range"));
+        }
         ProcessResult::Output(Scd4xUpdate {
             temperature: Celsius(corrected),
-            humidity: RelativeHumidity(humidity.clamp(0.0, 100.0)),
+            humidity: RelativeHumidity(humidity),
             ..input
         })
     }
@@ -210,15 +242,34 @@ mod tests {
     }
 
     #[test]
-    fn compensated_humidity_is_clamped() {
+    fn compensation_drops_out_of_range_results() {
         let mut pipeline = scd4x_pipeline(Scd4xPipelineConfig {
             temperature_offset_c: 10.0,
         });
-        let ProcessResult::Output(out) = pipeline.process(update(600.0, 30.0, 95.0), &context())
-        else {
-            panic!("expected an output");
-        };
-        assert_eq!(out.humidity.0, 100.0);
+        assert_eq!(
+            pipeline.process(update(600.0, 30.0, 95.0), &context()),
+            ProcessResult::Dropped(DropReason("compensated humidity out of range"))
+        );
+        assert_eq!(
+            pipeline.process(update(600.0, -5.0, 40.0), &context()),
+            ProcessResult::Dropped(DropReason("compensated temperature out of range"))
+        );
+    }
+
+    #[test]
+    fn invalid_offsets_fail_processing() {
+        for offset in [f32::NAN, f32::INFINITY, -1.0, f32::MAX] {
+            let mut pipeline = scd4x_pipeline(Scd4xPipelineConfig {
+                temperature_offset_c: offset,
+            });
+            assert_eq!(
+                pipeline.process(update(600.0, 25.0, 40.0), &context()),
+                ProcessResult::Failed(ProcessError {
+                    code: SensorErrorCode::InvalidData,
+                    reason: "invalid temperature offset",
+                })
+            );
+        }
     }
 
     #[test]
@@ -243,6 +294,9 @@ mod tests {
     fn values_outside_the_physical_range_are_dropped() {
         let mut validation = Scd4xValidation;
         for raw in [
+            update(-1.0, 20.0, 40.0),
+            update(0.0, 20.0, 40.0),
+            update(40_001.0, 20.0, 40.0),
             update(500.0, 70.0, 40.0),
             update(500.0, -20.0, 40.0),
             update(500.0, 20.0, 101.0),
@@ -253,6 +307,11 @@ mod tests {
                 ProcessResult::Dropped(DropReason("value out of range"))
             );
         }
+        let at_limit = update(40_000.0, 20.0, 40.0);
+        assert_eq!(
+            validation.process(at_limit, &context()),
+            ProcessResult::Output(at_limit)
+        );
     }
 
     #[test]

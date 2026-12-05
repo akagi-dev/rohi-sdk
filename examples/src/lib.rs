@@ -113,9 +113,13 @@ pub async fn print_events_task() {
             ),
             SensorEvent::Error {
                 sensor,
+                stage,
                 error,
                 timestamp,
-            } => info!("[{} ms] {:?} error {:?}", timestamp.millis, sensor, error),
+            } => info!(
+                "[{} ms] {:?} {:?} error {:?}",
+                timestamp.millis, sensor, stage, error
+            ),
         }
     }
 }

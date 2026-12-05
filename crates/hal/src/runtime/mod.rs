@@ -49,10 +49,12 @@
 //! |---------|-----------|------------------|
 //! | Output | `Measurements` event | `Ready`, failures and backoff reset |
 //! | Dropped (intentional) | nothing, logged at debug | unchanged, poll interval wait |
-//! | Failed | `SensorEvent::Error` with the code of the processor | unchanged, no backoff, poll interval wait |
+//! | Failed | `SensorEvent::Error` with stage `Processing` | unchanged, no backoff, poll interval wait |
 //!
-//! The raw sample is never published when processing produced no output. A
-//! driver error is handled as before (`Degraded`, `Error`, backoff).
+//! The processor context and published measurements both use the acquisition
+//! timestamp carried by the sample. The raw sample is never published when
+//! processing produced no output. Driver errors are reported with stage
+//! `Acquisition` and still drive lifecycle recovery and backoff.
 //!
 //! | Module | Role |
 //! |--------|------|

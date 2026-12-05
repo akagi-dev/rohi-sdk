@@ -43,6 +43,7 @@ use rohi_hal::runtime::{DriverError, RunnerConfig, SensorDriver};
 use rohi_sensors::{
     Bmx280Update, Celsius, Decibels, MeasurementUpdate, MicrogramsPerCubicMeter, NoiseUpdate,
     Pascal, Ppm, RelativeHumidity, Scd4xUpdate, Sds011Update, SensorErrorCode, SensorKind,
+    TimestampedSample,
 };
 use rohi_time::Clock;
 use rohi_time::MonotonicTimestamp;
@@ -127,7 +128,7 @@ pub trait Observe {
     const WARMS_UP: bool;
 
     /// Raw observation of the simulated driver.
-    type Sample;
+    type Sample: TimestampedSample;
     /// Processing the firmware applies to this sensor.
     type Pipeline: MeasurementPipeline<Input = Self::Sample, Output: Into<MeasurementUpdate>>;
 

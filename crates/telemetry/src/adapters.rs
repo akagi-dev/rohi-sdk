@@ -211,7 +211,7 @@ mod tests {
     use rohi_sensors::runtime::MeasurementService;
     use rohi_sensors::{
         Bmx280Update, Celsius, MeasurementStore, MeasurementUpdate, Pascal, RelativeHumidity,
-        Scd4xUpdate, SensorErrorCode, SensorEvent, SensorKind,
+        Scd4xUpdate, SensorErrorCode, SensorErrorStage, SensorEvent, SensorKind,
     };
     use rohi_time::{Clock, MonotonicTimestamp};
 
@@ -445,6 +445,7 @@ mod tests {
         )));
         store.apply(SensorEvent::Error {
             sensor: SensorKind::Scd4x,
+            stage: SensorErrorStage::Acquisition,
             error: SensorErrorCode::Crc,
             timestamp: MonotonicTimestamp::from_millis(1_500),
         });
