@@ -42,11 +42,11 @@ use core::marker::PhantomData;
 use embassy_sync::blocking_mutex::Mutex;
 use log::{info, warn};
 use rohi_sdk::config::{ConfigSection, HasOverrides, materialize};
-#[cfg(feature = "std-tcp")]
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 use rohi_sdk::control::Transport;
-#[cfg(feature = "std-tcp")]
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 use rohi_sdk::endpoints::ControlConfig;
-use rohi_sdk::endpoints::TcpPskSection;
+use rohi_sdk::endpoints::WsPskSection;
 use rohi_sdk::identity::Identity;
 use rohi_sdk::location::LocationConfig;
 use rohi_sdk::logging::LoggingConfig;
@@ -226,20 +226,31 @@ pub fn ble_settings() -> BleSettings {
     BLE_SETTINGS.lock(|settings| settings.borrow().clone())
 }
 
-/// `control`: the settings of the control endpoints, which are those of the TCP endpoint. The
-/// whole section is published once, at boot, and applies as one: a later commit only persists it
-/// and takes effect after a reboot, so a saved setting is never partly applied. Only a platform
-/// with a TCP endpoint registers it.
-#[cfg(feature = "std-tcp")]
+/// `control`: the settings of the WebSocket endpoint. The
+/// section applies as one. The host applies it at boot; ESP publishes committed changes live
+/// so its listener can restart. Only a platform with a WebSocket endpoint registers it.
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 pub struct ControlBinding;
 
-#[cfg(feature = "std-tcp")]
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 impl Binding for ControlBinding {
     type Config = ControlConfig;
-    const RESTART_REQUIRED: bool = true;
+    const RESTART_REQUIRED: bool = !cfg!(feature = "esp");
+
+    #[cfg(feature = "esp")]
+    fn firmware_overrides() -> rohi_sdk::endpoints::ControlOverrides {
+        use rohi_sdk::config::Override;
+        use rohi_sdk::endpoints::{AccessMode, ControlOverrides};
+
+        ControlOverrides {
+            ws_access_mode: Override::Value(AccessMode::Private),
+            ws_bind_address: Override::Value(core::net::Ipv4Addr::UNSPECIFIED.into()),
+            ..Default::default()
+        }
+    }
 
     fn publish(_: &ConfigRuntime, effective: &ControlConfig) {
-        control::access().set_settings(Transport::Tcp, effective.settings());
+        control::access().set_settings(Transport::Ws, effective.settings());
     }
 }
 
@@ -327,23 +338,23 @@ impl PrivateBinding for IdentityBinding {
     }
 }
 
-/// The pre-shared key of the TCP endpoint: recorded in the access state (that there is one, and
-/// that it changed) and, on the host platform, handed to the TCP frontend, when committed, removed
+/// The pre-shared key of the WebSocket endpoint: recorded in the access state (that there is one, and
+/// that it changed) and handed to the frontend, when committed, removed
 /// or loaded at boot. The key is never logged.
 ///
-/// A key that cannot be read leaves the state without a key: no TCP client can then complete the
+/// A key that cannot be read leaves the state without a key: no WebSocket client can then complete the
 /// handshake, and the endpoint never opens or falls back to plaintext for a client that asked for it.
-pub struct TcpPskBinding;
+pub struct WsPskBinding;
 
-impl PrivateBinding for TcpPskBinding {
-    type Section = TcpPskSection;
+impl PrivateBinding for WsPskBinding {
+    type Section = WsPskSection;
 
-    fn publish(section: Option<&TcpPskSection>) {
-        #[cfg(feature = "std-tcp")]
-        control::set_tcp_key(section.map(|section| *section.key()));
-        control::access().set_tcp_psk(section.is_some());
+    fn publish(section: Option<&WsPskSection>) {
+        #[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
+        control::set_ws_key(section.map(|section| *section.key()));
+        control::access().set_ws_psk(section.is_some());
         info!(
-            "TCP key: {}",
+            "WebSocket key: {}",
             if section.is_some() {
                 "provisioned"
             } else {
@@ -353,10 +364,10 @@ impl PrivateBinding for TcpPskBinding {
     }
 
     fn unreadable(error: &dyn fmt::Display) {
-        #[cfg(feature = "std-tcp")]
-        control::set_tcp_key(None);
-        control::access().set_tcp_psk(false);
-        warn!("TCP key: unreadable, no client can authenticate: {}", error);
+        #[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
+        control::set_ws_key(None);
+        control::access().set_ws_psk(false);
+        warn!(target: "control.ws", "Key unreadable, no client can authenticate (err={error})");
     }
 }
 

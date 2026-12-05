@@ -213,6 +213,15 @@ where
     }
 
     async fn send_error(&mut self, id: u8, code: pb::ErrorCode, epoch: u32) {
+        if let Some((bytes, written)) = Self::error_response(code) {
+            self.send_message(id, &bytes[..written], epoch).await;
+        }
+    }
+
+    // Keep the full Protobuf response off the frontend's persistent task storage.
+    #[cold]
+    #[inline(never)]
+    fn error_response(code: pb::ErrorCode) -> Option<([u8; 16], usize)> {
         let response = pb::Response {
             protocol_version: PROTOCOL_VERSION,
             request_id: 0,
@@ -223,9 +232,10 @@ where
         };
         let mut bytes = [0u8; 16];
         match encode(&response, &mut bytes) {
-            Ok(written) => self.send_message(id, &bytes[..written], epoch).await,
+            Ok(written) => Some((bytes, written)),
             Err(error) => {
-                warn!(target: "control.ble", "Cannot encode the error response (err={:?})", error)
+                warn!(target: "control.ble", "Cannot encode the error response (err={:?})", error);
+                None
             }
         }
     }

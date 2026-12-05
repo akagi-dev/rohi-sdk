@@ -398,7 +398,7 @@ async fn plan<T: ClientTransport>(
                     let config = schema
                         .fields
                         .iter()
-                        .find(|config| &config.field.name == name)
+                        .find(|config| config.field.name == *name)
                         .ok_or_else(|| {
                             let names: Vec<&str> = schema
                                 .fields
@@ -462,7 +462,7 @@ async fn plan<T: ClientTransport>(
                                 (Was::Default, _) => '+',
                                 _ => '~',
                             },
-                            name: name.clone(),
+                            name: name.to_owned(),
                             text: match &was {
                                 Was::Default => describe(&now),
                                 _ => format!("{} -> {}", describe(&was), describe(&now)),

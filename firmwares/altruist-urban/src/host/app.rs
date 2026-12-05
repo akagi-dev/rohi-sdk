@@ -24,19 +24,19 @@
 //! ```text
 //! main
 //!  ├── open storage ............. FileFlash       (firmware: rohi-cfg flash)
-//!  ├── bind listeners ........... control (TCP), management
+//!  ├── bind listeners ........... control (WebSocket), management
 //!  │
 //!  ├── ConfigOwner task ......... same ConfigStore, same bindings
 //!  ├── store task ............... same MeasurementStore owner
 //!  ├── WifiManager task ......... same manager over SimWifi
 //!  ├── NTP / telemetry tasks .... same services over the host IP stack
 //!  ├── sensor tasks ............. same Runner over simulated drivers (`sensor-simulator`)
-//!  └── control tasks ............ same Controller over TCP and/or BLE
+//!  └── control tasks ............ same Controller over WebSocket and/or BLE
 //! ```
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher as _;
-#[cfg(feature = "std-tcp")]
+#[cfg(feature = "std-ws")]
 use std::net::Ipv4Addr;
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::process::ExitCode;
@@ -45,7 +45,7 @@ use std::time::Duration;
 
 use embassy_executor::{Executor, Spawner};
 use embassy_time::Timer;
-#[cfg(feature = "std-tcp")]
+#[cfg(feature = "std-ws")]
 use log::warn;
 use log::{error, info};
 use rohi_sdk::config::{ConfigStore, materialize};
@@ -148,8 +148,8 @@ struct Prepared {
     scenario: Scenario,
     storage: FileFlash,
     log_storage: FileLogFlash,
-    /// `None`: the TCP control listener could not be bound (reported as `failed`).
-    #[cfg(feature = "std-tcp")]
+    /// `None`: the WebSocket listener could not be bound (reported as `failed`).
+    #[cfg(feature = "std-ws")]
     control: Option<TcpListener>,
     manage: TcpListener,
 }
@@ -182,7 +182,7 @@ fn stored_control(storage: &FileFlash) -> ControlConfig {
     }
 }
 
-/// Random bytes of the operating system, for the nonces of the TCP handshake.
+/// Random bytes of the operating system, for the nonces of the PSK handshake.
 /// Fails closed: without them no client is served.
 #[cfg(unix)]
 fn os_entropy(dst: &mut [u8]) -> bool {
@@ -223,10 +223,10 @@ fn prepare(args: Args) -> Result<Prepared, StartupError> {
             .map_err(|e| StartupError::new(Failure::Storage, e.to_string()))?
     };
     let stored = stored_control(&storage);
-    let (_control_port, manage_port) = args.ports(stored.tcp_port);
-    #[cfg(feature = "std-tcp")]
+    let (_control_port, manage_port) = args.ports(stored.ws_port);
+    #[cfg(feature = "std-ws")]
     let control = {
-        let address = args.control_address(Ipv4Addr::from(stored.tcp_bind_address));
+        let address = args.control_address(Ipv4Addr::from(stored.ws_bind_address));
         check_exposure(address, "control", args.unsafe_allow_remote)?;
         match bind(SocketAddr::new(address, _control_port), "control") {
             Ok(listener) => Some(listener),
@@ -257,7 +257,7 @@ fn prepare(args: Args) -> Result<Prepared, StartupError> {
         scenario,
         storage,
         log_storage,
-        #[cfg(feature = "std-tcp")]
+        #[cfg(feature = "std-ws")]
         control,
         manage,
     })
@@ -277,7 +277,7 @@ fn start(spawner: Spawner, prepared: Prepared) -> Result<(), StartupError> {
         scenario,
         storage,
         log_storage,
-        #[cfg(feature = "std-tcp")]
+        #[cfg(feature = "std-ws")]
         control,
         manage,
     } = prepared;
@@ -300,42 +300,42 @@ fn start(spawner: Spawner, prepared: Prepared) -> Result<(), StartupError> {
     let runtime = ConfigRuntime::new(net::handle(), logging::apply);
     let mut owner = ConfigOwner::open(storage.clone());
     owner.publish_boot(&runtime);
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     if let Some(path) = &args.control_psk_file {
         let key = zeroize::Zeroizing::new(
             super::args::read_psk_file(path).map_err(|e| platform("control key file", e))?,
         );
-        crate::control::set_tcp_key(Some(*key));
-        crate::control::access().set_tcp_psk(true);
+        crate::control::set_ws_key(Some(*key));
+        crate::control::access().set_ws_psk(true);
         info!(
-            "The TCP control key of this run comes from {} (it replaces the stored one)",
+            "The WebSocket control key of this run comes from {} (it replaces the stored one)",
             path.display()
         );
     }
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     if let Some(mode) = args.control_access_mode() {
         if mode == rohi_sdk::control::TransportAccessMode::Open {
-            warn!("The TCP control endpoint is open for this run: privileged requests need no key");
+            warn!("The WebSocket endpoint is open for this run: privileged requests need no key");
         } else {
             info!(
-                "The TCP control access mode of this run is {} (it replaces the stored one)",
+                "The WebSocket control access mode of this run is {} (it replaces the stored one)",
                 mode.as_str()
             );
         }
-        crate::control::access().set_mode(rohi_sdk::control::Transport::Tcp, mode);
+        crate::control::access().set_mode(rohi_sdk::control::Transport::Ws, mode);
     }
     crate::tasks::spawn(spawner, "config_task", config_task(owner, runtime));
 
     let mut interfaces = Interfaces::default();
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     {
-        crate::control::access().expect(rohi_sdk::control::Transport::Tcp);
+        crate::control::access().expect(rohi_sdk::control::Transport::Ws);
         interfaces.control = control
             .as_ref()
             .map(TcpListener::local_addr)
             .transpose()
             .map_err(|e| platform("control address", e))?;
-        control::record_tcp(interfaces.control);
+        control::record_ws(interfaces.control);
     }
     let manage_address = manage
         .local_addr()
@@ -392,13 +392,17 @@ fn start(spawner: Spawner, prepared: Prepared) -> Result<(), StartupError> {
             rohi_sdk::control::EndpointState::Running,
         );
     }
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     if let Some(control) = control {
         match rohi_sdk::host::TcpAcceptor::new(control) {
-            Ok(acceptor) => crate::tasks::spawn(spawner, "tcp_task", control::tcp_task(acceptor)),
+            Ok(acceptor) => crate::tasks::spawn(
+                spawner,
+                "ws_task",
+                control::ws_task(acceptor, args.ws_origins.clone()),
+            ),
             Err(error) => {
-                warn!("control: the TCP listener cannot start: {error}");
-                control::record_tcp(None);
+                warn!(target: "control.ws", "Listener cannot start (err={error})");
+                control::record_ws(None);
             }
         }
     }

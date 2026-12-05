@@ -95,11 +95,11 @@ use rohi_sdk::service::{
     SectionInfo, SectionSchema, SectionValues,
 };
 
-#[cfg(feature = "std-tcp")]
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 use crate::bindings::ControlBinding;
 use crate::bindings::{
     Binding, ConfigRuntime, IdentityBinding, LocationBinding, LoggingBinding, PrivateBinding,
-    TcpPskBinding, TimeBinding, WirelessBinding,
+    TimeBinding, WirelessBinding, WsPskBinding,
 };
 use crate::connectivity::ConnectivityBinding;
 use crate::tasks::RawMutex;
@@ -950,22 +950,40 @@ fn effective<C: HasOverrides + Default>(
     Ok(materialize(&firmware(), &user))
 }
 
-// The `control` section exists only where there is a TCP endpoint to configure.
-#[cfg(feature = "std-tcp")]
+// The `control` section exists only where there is a WebSocket endpoint to configure.
+#[cfg(all(
+    any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))),
+    not(feature = "meshtastic-uart")
+))]
 crate::firmware_configs! {
     managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding, ControlBinding;
-    private IdentityBinding, TelemetryBinding, ConnectivityBinding, TcpPskBinding
+    private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
 }
 
-#[cfg(all(not(feature = "std-tcp"), not(feature = "meshtastic-uart")))]
+#[cfg(all(
+    not(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws")))),
+    not(feature = "meshtastic-uart")
+))]
 crate::firmware_configs! {
     managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding;
-    private IdentityBinding, TelemetryBinding, ConnectivityBinding, TcpPskBinding
+    private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
 }
 
 // The `meshtastic` section exists only where there is a UART radio to configure.
-#[cfg(all(not(feature = "std-tcp"), feature = "meshtastic-uart"))]
+#[cfg(all(
+    not(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws")))),
+    feature = "meshtastic-uart"
+))]
 crate::firmware_configs! {
     managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding, crate::meshtastic::MeshtasticBinding;
-    private IdentityBinding, TelemetryBinding, ConnectivityBinding, TcpPskBinding
+    private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
+}
+
+#[cfg(all(
+    any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))),
+    feature = "meshtastic-uart"
+))]
+crate::firmware_configs! {
+    managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding, ControlBinding, crate::meshtastic::MeshtasticBinding;
+    private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
 }

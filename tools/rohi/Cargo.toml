@@ -44,7 +44,7 @@ lz4 = ["cli", "rohi-logging/lz4"]
 [dependencies]
 rohi-control-proto.workspace = true
 rohi-control-ble.workspace = true
-rohi-control-tcp.workspace = true
+rohi-control-ws.workspace = true
 rohi-net.workspace = true
 rohi-identity = { workspace = true, features = ["std"] }
 rohi-logging = { workspace = true, optional = true }
@@ -89,4 +89,8 @@ required-features = ["cli"]
 
 [[test]]
 name = "logs"
+required-features = ["cli"]
+
+[[test]]
+name = "ws"
 required-features = ["cli"]

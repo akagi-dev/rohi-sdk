@@ -138,7 +138,7 @@
 //! | Format | Result | Lifecycle | Example |
 //! | --- | --- | --- | --- |
 //! | [`Empty`](ResultFormat::Empty) | nothing, by contract | one reply | `wireless.wifi_disconnect` |
-//! | [`Inline`](ResultFormat::Inline) | one record of typed fields | one reply | `control.tcp_generate_psk` |
+//! | [`Inline`](ResultFormat::Inline) | one record of typed fields | one reply | `control.ws_generate_psk` |
 //! | [`Records`](ResultFormat::Records) | a finite collection of records, paginated by the control plane | snapshot, continuation | `wireless.wifi_scan` |
 //! | [`Feed`](ResultFormat::Feed) | one bounded page of a changing, cursor-addressed source | stateless polling | `logging.tail` |
 //! | [`Stream`](ResultFormat::Stream) | a binary snapshot of named files | open, read, close | `logging.download` |

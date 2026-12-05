@@ -16,7 +16,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! BLE control plane of the Altruist Urban on the ESP.
+//! Shared BLE and WebSocket control plane of the Altruist Urban on the ESP.
 //!
 //! ```text
 //! BLE radio -> rohi-net-esp (EspBle) -> control_ble_task (framing)
@@ -37,7 +37,7 @@ use rohi_sdk::control::{
     AccessPolicy, ControlHub, Controller, DeviceInfo, EndpointState, Transport,
 };
 use rohi_sdk::esp::net::EspWireless;
-use rohi_sdk::net::NetworkHandle;
+use rohi_sdk::net::{BleError, BleProbe, BleState, NetworkHandle};
 use static_cell::StaticCell;
 
 use super::logging;
@@ -49,13 +49,24 @@ use crate::identity::IdentityHandle;
 use crate::reboot;
 
 /// The control backend of the Altruist Urban on the ESP.
-pub type EspDevice = UrbanDevice<BleStatus, logging::Service>;
+pub type EspDevice = UrbanDevice<OptionalBle, logging::Service>;
 
-/// The request slot of the control worker: one BLE central at a time.
-static HUB: ControlHub<'static, 1> = ControlHub::new();
+/// Reports a failed BLE start without preventing the IP control plane from running.
+#[derive(Clone, Copy)]
+pub struct OptionalBle(Option<BleStatus>);
+
+impl BleProbe for OptionalBle {
+    fn state(&self) -> BleState {
+        self.0
+            .map_or(BleState::Error(BleError::DriverError), |ble| ble.state())
+    }
+}
+
+/// The request slot shared by BLE and WebSocket; contention is refused, not buffered.
+pub(super) static HUB: ControlHub<'static, 1> = ControlHub::new();
 
 /// The service instances, shared by the status and the action registry.
-static SERVICES: ServicesSlot<BleStatus, logging::Service> = StaticCell::new();
+static SERVICES: ServicesSlot<OptionalBle, logging::Service> = StaticCell::new();
 
 /// The device over the runtime handles of the firmware.
 ///
@@ -66,7 +77,7 @@ pub fn device(
     config: ConfigHandle,
     identity: IdentityHandle,
     network: Option<NetworkHandle<'static, Ip>>,
-    ble: BleStatus,
+    ble: Option<BleStatus>,
 ) -> EspDevice {
     crate::control::device(
         Platform {
@@ -78,7 +89,7 @@ pub fn device(
             services: &SERVICES,
             network,
             heap: super::net::heap_probe(),
-            ble,
+            ble: OptionalBle(ble),
             logging: logging::runtime().service(),
             reboot: reboot::request,
             entropy: super::connectivity::esp_entropy,
@@ -114,24 +125,27 @@ pub fn start(
     crate::control::set_access_entropy(super::connectivity::esp_entropy);
     HUB.bind(crate::control::access());
     crate::control::access().expect(Transport::Ble);
-    match wireless.ble(ble_config(), BLE_RESOURCES.init(Default::default())) {
+    let ble = match wireless.ble(ble_config(), BLE_RESOURCES.init(Default::default())) {
         Ok((transport, runner)) => {
-            let device = device(config, identity, network, transport.status());
+            let status = transport.status();
             let access = crate::control::access();
             crate::tasks::spawn(spawner, "ble_task", ble_task(runner));
-            crate::tasks::spawn(spawner, "control_task", control_task(device));
             crate::tasks::spawn(spawner, "control_ble_task", control_ble_task(transport));
             access.set_state(Transport::Ble, EndpointState::Running);
             info!(
                 "BLE control started, wireless heap free {} B",
                 wireless.heap().free
             );
+            Some(status)
         }
         Err(error) => {
             crate::control::access().set_state(Transport::Ble, EndpointState::Failed);
-            error!("BLE unavailable: {}", error)
+            error!("BLE unavailable: {}", error);
+            None
         }
-    }
+    };
+    let device = device(config, identity, network, ble);
+    crate::tasks::spawn(spawner, "control_task", control_task(device));
 }
 
 /// Frames the control requests of the BLE central: reassembles them into the
@@ -148,7 +162,7 @@ pub async fn control_ble_task(transport: BleTransport) {
 ///
 /// The access policy follows the access mode of each endpoint, see
 /// [`crate::control::access`]: BLE is open (no pairing, no link encryption), so privileged
-/// operations, including identity provisioning, erase and `control.tcp_generate_psk`, need none.
+/// operations, including identity provisioning, erase and `control.ws_generate_psk`, need none.
 #[embassy_executor::task]
 pub async fn control_task(device: EspDevice) {
     let controller = Controller::new(device, AccessPolicy::new(crate::control::access()));

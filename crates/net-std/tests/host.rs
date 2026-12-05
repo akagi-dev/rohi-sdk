@@ -27,7 +27,7 @@ use embassy_futures::block_on;
 use embassy_futures::select::{Either, select};
 use embedded_io_async::{Read as _, Write as _};
 use embedded_nal_async::AddrType;
-use rohi_control_tcp::Acceptor as _;
+use rohi_control_ws::Acceptor as _;
 use rohi_net::{NetError, NetworkHandle, UdpSocket};
 use rohi_net_std::{NativeIp, TcpAcceptor, runtime};
 
@@ -205,8 +205,8 @@ fn the_control_transport_serves_a_client_over_a_host_socket() {
         self as pb, Request_::Request as Call, Response_::Response as Reply,
     };
     use rohi_control_proto::{PROTOCOL_VERSION, decode, encode};
-    use rohi_control_tcp::ControlTcp;
-    use rohi_control_tcp::frame::{HEADER_LEN, decode_header, encode_header, plain_preamble};
+    use rohi_control_ws::ControlWs;
+    use rohi_control_ws::frame::plain_preamble;
 
     let acceptor = TcpAcceptor::bind(([127, 0, 0, 1], 0).into()).unwrap();
     let address = acceptor.local_addr().unwrap();
@@ -219,12 +219,39 @@ fn the_control_transport_serves_a_client_over_a_host_socket() {
         let mut bytes = [0u8; 16];
         let len = encode(&request, &mut bytes).unwrap();
         let mut stream = std::net::TcpStream::connect(address).unwrap();
-        stream.write_all(&plain_preamble()).unwrap();
-        stream.write_all(&encode_header(len as u32)).unwrap();
-        stream.write_all(&bytes[..len]).unwrap();
-        let mut header = [0u8; HEADER_LEN];
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(stream, "GET / HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
+        let mut response = Vec::new();
+        let mut byte = [0];
+        while !response.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            response.push(byte[0]);
+            assert!(response.len() < 4096);
+        }
+        assert!(response.starts_with(b"HTTP/1.1 101 "));
+        let mut send = |payload: &[u8]| {
+            assert!(payload.len() < 126);
+            stream
+                .write_all(&[0x82, 0x80 | payload.len() as u8])
+                .unwrap();
+            let mask = [1, 2, 3, 4];
+            stream.write_all(&mask).unwrap();
+            let masked: Vec<u8> = payload
+                .iter()
+                .enumerate()
+                .map(|(index, byte)| byte ^ mask[index % 4])
+                .collect();
+            stream.write_all(&masked).unwrap();
+        };
+        send(&plain_preamble());
+        send(&bytes[..len]);
+        let mut header = [0u8; 2];
         stream.read_exact(&mut header).unwrap();
-        let mut payload = vec![0u8; decode_header(header, 2048).unwrap()];
+        assert_eq!(header[0], 0x82);
+        assert!(header[1] < 126);
+        let mut payload = vec![0u8; usize::from(header[1])];
         stream.read_exact(&mut payload).unwrap();
         decode::<pb::Response>(&payload).unwrap()
     });
@@ -237,7 +264,7 @@ fn the_control_transport_serves_a_client_over_a_host_socket() {
     let controller = Controller::new(Device::new(info, || 0, (), (), ()), OpenPolicy);
     let access = ControlAccess::new(|_| false);
     let hub = ControlHub::<1>::with_access(&access);
-    let mut control = ControlTcp::new(acceptor, &hub);
+    let mut control = ControlWs::new(acceptor, &hub);
     // The client closes its end after the response, which ends the connection.
     match block_on(embassy_futures::select::select(
         hub.serve(&controller),
@@ -253,7 +280,7 @@ fn the_control_transport_serves_a_client_over_a_host_socket() {
 
 #[test]
 fn a_deadline_ends_a_client_that_sends_one_byte_at_a_time() {
-    use rohi_control_tcp::Timed as _;
+    use rohi_control_ws::Timed as _;
     use std::time::Instant;
 
     let mut acceptor = TcpAcceptor::bind(([127, 0, 0, 1], 0).into()).unwrap();

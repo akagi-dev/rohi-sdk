@@ -16,9 +16,9 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! The secure channel of the TCP endpoint: a handshake with a 32-byte pre-shared key and an
+//! The secure channel: a handshake with a 32-byte pre-shared key and an
 //! authenticated, encrypted record layer. Everything here is plain functions over byte arrays,
-//! with no I/O, so that the device ([`ControlTcp`](crate::ControlTcp)) and the `rohi` tool use
+//! with no I/O, so that the device ([`ControlWs`](crate::ControlWs)) and the `rohi` tool use
 //! the same code.
 //!
 //! # Protocol (version 1)
@@ -60,7 +60,7 @@
 //! recorded session.
 //!
 //! ```
-//! use rohi_control_tcp::secure::{ClientHandshake, ServerHandshake, TAG_LEN};
+//! use rohi_control_ws::secure::{ClientHandshake, ServerHandshake, TAG_LEN};
 //!
 //! let psk = [7u8; 32];
 //! let (client, hello) = ClientHandshake::start(&psk, &[1; 32]);

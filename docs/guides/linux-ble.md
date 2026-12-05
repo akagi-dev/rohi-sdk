@@ -33,8 +33,8 @@ The device advertises the service UUID of the ROHI Control Service with the name
 adapter address>`, or the `ble_name` of the `wireless` configuration section (read at start, so a change applies after a restart).
 The `wireless` service has no BLE field: a working peripheral (advertising or connected) reads as `ok`.
 
-If BlueZ, the D-Bus socket or the adapter is missing, the device still starts and serves TCP; the `wireless` service reports
-the failure as its health and issues and bringing BLE up is retried every few seconds. Use `rohi --device tcp://127.0.0.1:9300 status wireless`
+If BlueZ, the D-Bus socket or the adapter is missing, the device still starts and serves WebSocket when built with `std-ws`; the `wireless` service reports
+the failure as its health and issues and bringing BLE up is retried every few seconds. Use `rohi --device ws://127.0.0.1:9300/ status wireless`
 to see it, or the log (`--log-level debug`).
 
 ## Smoke test with a phone
@@ -69,10 +69,10 @@ The same steps work with the desktop tool over BLE from another machine or a sec
   and the result and platform limitations are recorded in the [support matrix](../support/overview.md).
 - **Open: no pairing.** BLE control has no pairing and no link encryption in this build, and no setting changes that. The
   link is never reported as encrypted or authenticated, and every client in range may change the device, provision the
-  identity, reset it and run `control tcp_generate_psk`. Use it only in trusted environments; it is not secure.
+  identity, reset it and run `control ws_generate_psk`. Use it only in trusted environments; it is not secure.
 - **Connection detection.** BlueZ does not report an ATT connection to a GATT application. A central counts as connected
   when it subscribes to the TX characteristic or writes the RX characteristic, and as disconnected when its notification
   session ends. A central that never subscribes cannot receive responses and is not tracked.
 - **One central at a time**, as on the device.
-- **macOS.** CoreBluetooth peripheral support is not implemented; the `std-ble` feature is Linux only. TCP control is
+- **macOS.** CoreBluetooth peripheral support is not implemented; the `std-ble` feature is Linux only. WebSocket control is
   expected to work on macOS but is not tested there.

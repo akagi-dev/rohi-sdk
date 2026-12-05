@@ -28,10 +28,10 @@ use log::LevelFilter;
 ///
 /// Runs the Altruist Urban application on the host: file-backed configuration
 /// flash, the Wi-Fi/IP platform of the host and the ROHI control protocol over
-/// TCP and/or Bluetooth LE, depending on the build features. Connect with
-/// `rohi --device tcp://127.0.0.1:9300 ...`.
-/// The access mode of the control endpoint over TCP, as the command line names it.
-#[cfg(feature = "std-tcp")]
+/// WebSocket and/or Bluetooth LE, depending on the build features. Connect with
+/// `rohi --device ws://127.0.0.1:9300 ...`.
+/// The access mode of the WebSocket endpoint, as the command line names it.
+#[cfg(feature = "std-ws")]
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlMode {
     /// Reads, mutations and provisioning need no key.
@@ -42,7 +42,7 @@ pub enum ControlMode {
     Private,
 }
 
-#[cfg(feature = "std-tcp")]
+#[cfg(feature = "std-ws")]
 impl From<ControlMode> for rohi_sdk::control::TransportAccessMode {
     fn from(mode: ControlMode) -> Self {
         match mode {
@@ -62,7 +62,7 @@ pub struct Args {
     pub name: Option<String>,
 
     /// Address of the control and management listeners. The control listener
-    /// follows the stored `control.tcp_bind_address` (loopback by default) unless
+    /// follows the stored `control.ws_bind_address` (loopback by default) unless
     /// this is given; the management listener is on loopback unless this is
     /// given.
     #[arg(long, value_name = "ADDRESS")]
@@ -75,37 +75,49 @@ pub struct Args {
     #[arg(long)]
     pub unsafe_allow_remote: bool,
 
-    /// Port of the ROHI control transport over TCP; 0 picks a free port. The
-    /// stored `control.tcp_port` (9300 by default) applies unless this is given.
-    #[cfg(feature = "std-tcp")]
+    /// Port of the ROHI control transport over WebSocket; 0 picks a free port. The
+    /// stored `control.ws_port` (9300 by default) applies unless this is given.
+    #[cfg(feature = "std-ws")]
     #[arg(long, value_name = "PORT")]
     pub control_port: Option<u16>,
 
-    /// Start with the control endpoint over TCP open for this run, whatever the
-    /// stored `control.tcp_access_mode` says: reads, mutations and provisioning
+    /// Start with the WebSocket endpoint open for this run, whatever the
+    /// stored `control.ws_access_mode` says: reads, mutations and provisioning
     /// need no key (a secret still travels only on a connection that completed
     /// the handshake). For development on a loopback address. The same as
     /// `--control-mode open`.
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     #[arg(long, conflicts_with = "control_mode")]
     pub control_open: bool,
 
-    /// Access mode of the control endpoint over TCP for this run, whatever the stored
-    /// `control.tcp_access_mode` says: `open`, `protected` (reads need no key,
+    /// Access mode of the WebSocket endpoint for this run, whatever the stored
+    /// `control.ws_access_mode` says: `open`, `protected` (reads need no key,
     /// the rest needs the handshake with the pre-shared key) or `private` (every request
     /// needs it). Without it the stored mode applies (`protected` by default).
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     #[arg(long, value_enum, value_name = "MODE")]
     pub control_mode: Option<ControlMode>,
 
-    /// File with the 32-byte pre-shared key of the TCP endpoint, as 64
+    /// File with the 32-byte pre-shared key of the WebSocket endpoint, as 64
     /// hexadecimal characters (whitespace around them is ignored) or as exactly 32
     /// raw bytes. It replaces the key stored on the device for this run and is
     /// never stored or logged; keep the file readable by its owner only. Without it
     /// the key stored on the device (provisioned over a protected link) applies.
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     #[arg(long, value_name = "FILE")]
     pub control_psk_file: Option<PathBuf>,
+
+    /// Exact browser Origins allowed to upgrade to WebSocket. Repeat this option,
+    /// or set ROHI_WS_ORIGINS to a comma-separated allowlist. By default all browser
+    /// Origins are denied; non-browser clients that omit Origin remain allowed.
+    #[cfg(feature = "std-ws")]
+    #[arg(
+        long = "ws-origin",
+        env = "ROHI_WS_ORIGINS",
+        value_delimiter = ',',
+        value_name = "ORIGIN"
+    )]
+    pub ws_origins: Vec<String>,
 
     /// Port of the development-management interface (fault injection and
     /// scenario control); 0 picks a free port. Defaults to the control port
@@ -157,20 +169,20 @@ pub struct Args {
 }
 
 impl Args {
-    /// The control port of the TCP transport; `stored` is the one of the
+    /// The control port of the WebSocket transport; `stored` is the one of the
     /// `control` section.
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     fn control(&self, stored: u16) -> u16 {
         self.control_port.unwrap_or(stored)
     }
 
-    #[cfg(not(feature = "std-tcp"))]
+    #[cfg(not(feature = "std-ws"))]
     fn control(&self, _stored: u16) -> u16 {
         0
     }
 
     /// The address of the management listener, and of the control listener when
-    /// `stored` (the `control.tcp_bind_address`) is not asked for.
+    /// `stored` (the `control.ws_bind_address`) is not asked for.
     pub fn management_address(&self) -> IpAddr {
         self.bind.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
     }
@@ -195,7 +207,7 @@ impl Args {
     }
 
     /// The access mode asked for on the command line, if any.
-    #[cfg(feature = "std-tcp")]
+    #[cfg(feature = "std-ws")]
     pub fn control_access_mode(&self) -> Option<rohi_sdk::control::TransportAccessMode> {
         use rohi_sdk::control::TransportAccessMode;
 
@@ -235,7 +247,7 @@ mod tests {
 /// # Errors
 ///
 /// The I/O error, or `InvalidData` for any other content. The error never contains the content.
-#[cfg(feature = "std-tcp")]
+#[cfg(feature = "std-ws")]
 pub fn read_psk_file(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
     use zeroize::Zeroize;
 
@@ -250,7 +262,7 @@ pub fn read_psk_file(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
     })
 }
 
-#[cfg(feature = "std-tcp")]
+#[cfg(feature = "std-ws")]
 fn parse_psk(content: &[u8]) -> Option<[u8; 32]> {
     let mut key = [0u8; 32];
     if let Ok(raw) = <[u8; 32]>::try_from(content) {
@@ -269,7 +281,7 @@ fn parse_psk(content: &[u8]) -> Option<[u8; 32]> {
     key.iter().any(|byte| *byte != 0).then_some(key)
 }
 
-#[cfg(all(test, feature = "std-tcp"))]
+#[cfg(all(test, feature = "std-ws"))]
 mod psk_tests {
     use super::*;
 

@@ -17,7 +17,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 //! The TCP side of the control transport: a listener that yields clients to
-//! [`ControlTcp`](rohi_control_tcp::ControlTcp).
+//! [`ControlWs`](rohi_control_ws::ControlWs).
 
 use core::net::SocketAddr;
 use core::time::Duration;
@@ -26,7 +26,7 @@ use std::time::Instant;
 
 use embedded_io_async::{ErrorType, Read, Write};
 use log::{debug, info, trace, warn};
-use rohi_control_tcp::{Acceptor, Timed};
+use rohi_control_ws::{Acceptor, Timed};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -36,7 +36,7 @@ use crate::runtime::{handle, within};
 ///
 /// The socket is bound by the caller, who also decides the address. For a
 /// development transport that is the loopback address: nothing here makes a
-/// non-loopback listener safe, see [`rohi_control_tcp`].
+/// non-loopback listener safe, see [`rohi_control_ws`].
 pub struct TcpAcceptor {
     listener: TcpListener,
 }
@@ -50,15 +50,15 @@ impl TcpAcceptor {
     /// the reactor.
     pub fn new(listener: std::net::TcpListener) -> std::io::Result<Self> {
         listener.set_nonblocking(true).inspect_err(|error| {
-            warn!(target: "control.tcp", "Cannot make the listener non-blocking (err={error})");
+            warn!(target: "control.ws", "Cannot make the listener non-blocking (err={error})");
         })?;
         let _entered = handle().enter();
         let listener = TcpListener::from_std(listener).inspect_err(|error| {
-            warn!(target: "control.tcp", "Cannot register the listener (err={error})");
+            warn!(target: "control.ws", "Cannot register the listener (err={error})");
         })?;
         match listener.local_addr() {
-            Ok(address) => info!(target: "control.tcp", "Listening (addr={address})"),
-            Err(_) => info!(target: "control.tcp", "Listener started"),
+            Ok(address) => info!(target: "control.ws", "Listening (addr={address})"),
+            Err(_) => info!(target: "control.ws", "Listener started"),
         }
         Ok(Self { listener })
     }
@@ -70,7 +70,7 @@ impl TcpAcceptor {
     /// The address cannot be bound.
     pub fn bind(address: SocketAddr) -> std::io::Result<Self> {
         let listener = std::net::TcpListener::bind(address).inspect_err(|error| {
-            warn!(target: "control.tcp", "Cannot bind the listener (addr={address} err={error})");
+            warn!(target: "control.ws", "Cannot bind the listener (addr={address} err={error})");
         })?;
         Self::new(listener)
     }
@@ -96,7 +96,7 @@ impl Acceptor for TcpAcceptor {
             match within(self.listener.accept()).await {
                 Ok((stream, peer)) => {
                     let _ = stream.set_nodelay(true);
-                    debug!(target: "control.tcp", "Connection accepted (peer={peer})");
+                    debug!(target: "control.ws", "Connection accepted (peer={peer})");
                     return Ok(TcpConnection {
                         stream,
                         peer,
@@ -112,10 +112,10 @@ impl Acceptor for TcpAcceptor {
                             | ErrorKind::TimedOut
                     ) =>
                 {
-                    warn!(target: "control.tcp", "Accept skipped (err={error})");
+                    warn!(target: "control.ws", "Accept skipped (err={error})");
                 }
                 Err(error) => {
-                    warn!(target: "control.tcp", "Accept failed (err={error})");
+                    warn!(target: "control.ws", "Accept failed (err={error})");
                     return Err(error);
                 }
             }
@@ -170,7 +170,7 @@ async fn bounded<T>(
 
 impl Drop for TcpConnection {
     fn drop(&mut self) {
-        debug!(target: "control.tcp", "Connection closed (peer={})", self.peer);
+        debug!(target: "control.ws", "Connection closed (peer={})", self.peer);
     }
 }
 
@@ -184,9 +184,9 @@ impl Read for TcpConnection {
         let read = within(bounded(wait, self.stream.read(buf)))
             .await
             .inspect_err(
-            |error| debug!(target: "control.tcp", "Read failed (peer={} err={error})", self.peer),
+            |error| debug!(target: "control.ws", "Read failed (peer={} err={error})", self.peer),
         )?;
-        trace!(target: "control.tcp", "Read from peer (size_b={read} peer={})", self.peer);
+        trace!(target: "control.ws", "Read from peer (size_b={read} peer={})", self.peer);
         Ok(read)
     }
 }
@@ -197,9 +197,9 @@ impl Write for TcpConnection {
         let written = within(bounded(wait, self.stream.write(buf)))
             .await
             .inspect_err(
-                |error| debug!(target: "control.tcp", "Write failed (peer={} err={error})", self.peer),
+                |error| debug!(target: "control.ws", "Write failed (peer={} err={error})", self.peer),
             )?;
-        trace!(target: "control.tcp", "Wrote to peer (size_b={written} peer={})", self.peer);
+        trace!(target: "control.ws", "Wrote to peer (size_b={written} peer={})", self.peer);
         Ok(written)
     }
 
@@ -208,7 +208,7 @@ impl Write for TcpConnection {
         within(bounded(wait, self.stream.flush()))
             .await
             .inspect_err(
-                |error| debug!(target: "control.tcp", "Flush failed (peer={} err={error})", self.peer),
+                |error| debug!(target: "control.ws", "Flush failed (peer={} err={error})", self.peer),
             )
     }
 }

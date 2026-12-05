@@ -45,13 +45,13 @@ pub const WIRELESS_HEAP_SIZE: usize = 112 * 1024;
 
 /// Simultaneous TCP connections of the IP data plane.
 ///
-/// - Consumer: `NetworkHandle::connect`. Each connection owns one entry of
+/// - Consumer: `NetworkHandle::connect` and the WebSocket listener. Each connection owns one entry of
 ///   the pool in `NetResources` ([`TCP_RX_BUFFER`] + [`TCP_TX_BUFFER`] bytes).
-/// - Why: the roadmap needs one uplink connection at a time; one more is
-///   headroom for a connection that is being replaced.
+/// - Why: one uplink connection and one WebSocket control listener/client at a time.
+///   WebSocket uses the existing pool, not additional TCP buffers.
 /// - Exhausted: `connect` fails immediately with `NetError::NoSocketAvailable`;
 ///   it never waits for a free slot.
-/// - Measured: not measured (no component opens connections yet).
+/// - Measured: WebSocket traffic and Wi-Fi/BLE coexistence are not measured on hardware.
 pub const TCP_CONNECTIONS: usize = 2;
 
 /// Simultaneous UDP sockets of the IP data plane.

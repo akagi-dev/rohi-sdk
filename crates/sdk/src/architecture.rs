@@ -79,9 +79,9 @@
 //! | `WifiBackend` | `EspWifi` | `SimWifi` of `rohi-sim` over simulated access points |
 //! | `IpBackend` | `EspIp` on `embassy-net` | `NativeIp` of `rohi-net-std` on host sockets, behind the faults of `SimIp` |
 //! | `BleTransport` | `EspBle` | `BluezBle` of `rohi-net-std` (Linux, feature `std-ble`) |
-//! | Control over TCP | none | `ControlTcp` of `rohi-control-tcp` over `TcpAcceptor` (feature `std-tcp`) |
+//! | Control over WebSocket | `ControlWs` over the platform IP socket | `ControlWs` of `rohi-control-ws` over `TcpAcceptor` (feature `std-ws`) |
 //!
-//! BLE and TCP are independent transports of the same `Controller`; TCP is not
+//! BLE and WebSocket are independent transports of the same `Controller`; WebSocket is not
 //! BLE framing over a socket. The `std` platform never depends on an ESP crate
 //! and the two platforms exclude each other at build time. It simulates logic,
 //! not hardware: CPU timing, RF, electrical bus behaviour and DMA remain

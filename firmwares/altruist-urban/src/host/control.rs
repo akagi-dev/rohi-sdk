@@ -19,20 +19,20 @@
 //! The control plane of the Altruist Urban on the host.
 //!
 //! One [`Controller`] over the portable [`UrbanDevice`] runs in one
-//! `control_task` and serves every transport the build enables. TCP
-//! (`std-tcp`) and BLE (`std-ble`) are thin frontends: they frame their bytes
+//! `control_task` and serves every transport the build enables. WebSocket
+//! (`std-ws`) and BLE (`std-ble`) are thin frontends: they frame their bytes
 //! into the slots of one [`ControlHub`] and never call the controller.
 //!
 //! ```text
-//! rohi CLI -> TCP records (rohi-control-tcp) -> ControlTcp --+
+//! rohi CLI -> WebSocket (rohi-control-ws) -> ControlWs --+
 //!                                                            +-> ControlHub -> control_task
 //! mobile   -> GATT (BlueZ, rohi-control-ble) -> ControlBle --+   (one Controller, UrbanDevice)
 //! ```
 //!
-//! The access policy follows the access mode of the TCP endpoint ([`crate::control::access`]):
+//! The access policy follows the access mode of the WebSocket endpoint ([`crate::control::access`]):
 //! `protected` by default, where a plaintext client may read and a client that completed the
 //! handshake with the pre-shared key (authenticated, encrypted records) may do everything;
-//! `open` and `private` are the other two. BLE is open (no pairing, no link encryption). TCP is bound to the loopback address
+//! `open` and `private` are the other two. BLE is open (no pairing, no link encryption). WebSocket is bound to the loopback address
 //! unless the developer asks otherwise, see
 //! [`Args::unsafe_allow_remote`](super::args::Args::unsafe_allow_remote).
 
@@ -119,8 +119,8 @@ pub fn controller(
 
 /// Records the control listener, which the launch options may have moved away
 /// from the stored `control` settings; `None` when it could not listen (`failed`).
-#[cfg(feature = "std-tcp")]
-pub fn record_tcp(listening: Option<std::net::SocketAddr>) {
+#[cfg(feature = "std-ws")]
+pub fn record_ws(listening: Option<std::net::SocketAddr>) {
     use rohi_sdk::control::{EndpointState, Transport};
 
     let access = crate::control::access();
@@ -130,12 +130,12 @@ pub fn record_tcp(listening: Option<std::net::SocketAddr>) {
                 std::net::IpAddr::V4(address) => address.octets(),
                 std::net::IpAddr::V6(_) => [0; 4],
             };
-            access.set_listening(Transport::Tcp, octets, address.port());
-            access.set_state(Transport::Tcp, EndpointState::Running);
+            access.set_listening(Transport::Ws, octets, address.port());
+            access.set_state(Transport::Ws, EndpointState::Running);
         }
         None => {
-            access.set_listening(Transport::Tcp, [0; 4], 0);
-            access.set_state(Transport::Tcp, EndpointState::Failed);
+            access.set_listening(Transport::Ws, [0; 4], 0);
+            access.set_state(Transport::Ws, EndpointState::Failed);
         }
     }
 }
@@ -146,15 +146,17 @@ pub async fn control_task(controller: &'static HostController) {
     HUB.serve(controller).await
 }
 
-/// Serves control requests received over TCP.
-#[cfg(feature = "std-tcp")]
+/// Serves control requests received over WebSocket with an exact browser Origin allowlist.
+#[cfg(feature = "std-ws")]
 #[embassy_executor::task]
-pub async fn tcp_task(acceptor: rohi_sdk::host::TcpAcceptor) {
-    let mut control = rohi_sdk::tcp::ControlTcp::with_psk(acceptor, &HUB, crate::control::TcpKey);
+pub async fn ws_task(acceptor: rohi_sdk::host::TcpAcceptor, origins: Vec<String>) {
+    let origins: Vec<&str> = origins.iter().map(String::as_str).collect();
+    let mut control = rohi_sdk::ws::ControlWs::with_psk(acceptor, &HUB, crate::control::WsKey)
+        .with_origins(&origins);
     let error = control.run().await;
-    log::error!("control: the TCP listener failed: {error}");
+    log::error!(target: "control.ws", "Listener failed (err={error})");
     crate::control::access().set_state(
-        rohi_sdk::control::Transport::Tcp,
+        rohi_sdk::control::Transport::Ws,
         rohi_sdk::control::EndpointState::Failed,
     );
 }

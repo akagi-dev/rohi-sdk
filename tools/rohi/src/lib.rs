@@ -21,11 +21,10 @@
 //!
 //! - [`BleLink`] / [`scan`]: BLE central built on `btleplug`, finds devices
 //!   exposing the ROHI Control Service and moves chunks;
-//! - [`TcpLink`]: Protobuf records over a TCP socket, plaintext behind a preamble and
-//!   a length ([`rohi_control_tcp::frame`], what `open` and `protected` endpoints serve) or authenticated and
-//!   encrypted after a handshake with a pre-shared key ([`TcpKey`],
-//!   [`rohi_control_tcp::secure`]), for a device that serves the control
-//!   protocol over TCP such as the `std` Altruist Urban;
+//! - [`WsLink`]: Protobuf messages over a WebSocket, plaintext behind a preamble
+//!   or authenticated and encrypted after a handshake with a pre-shared key ([`WsKey`],
+//!   [`rohi_control_ws::secure`]), for a device that serves the control
+//!   protocol over WebSocket such as the `std` Altruist Urban;
 //! - [`Session`]: on a chunked link frames requests with
 //!   [`rohi_control_ble::frame`]; matches responses by request id, enforces
 //!   timeouts;
@@ -49,7 +48,7 @@ pub mod model;
 mod provision;
 mod psk;
 mod session;
-mod tcp;
+mod ws;
 
 pub use ble::{BleLink, DiscoveredDevice, scan, scan_until};
 pub use client::{Device, RecordsPages};
@@ -59,7 +58,7 @@ pub use provision::DerivedIdentity;
 pub use provision::derive_identity;
 #[cfg(feature = "provision")]
 pub use provision::ss58;
-pub use psk::TcpKey;
+pub use psk::WsKey;
 pub use rohi_identity::PublicKey;
 pub use session::{ClientTransport, DEFAULT_TIMEOUT, Framing, Session};
-pub use tcp::TcpLink;
+pub use ws::WsLink;

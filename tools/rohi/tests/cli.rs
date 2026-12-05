@@ -194,7 +194,8 @@ fn golden(name: &str, actual: &str) {
 }
 
 fn temp_file(name: &str, content: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rohi-cli-test-{}", std::process::id()));
+    let dir =
+        std::path::PathBuf::from("target").join(format!("rohi-cli-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, content).unwrap();
@@ -2141,20 +2142,20 @@ async fn global_options_work_before_and_after_the_service() {
         assert_eq!(json["format"], "inline", "{args:?}");
         assert_eq!(json["record"]["restart_required"], true, "{args:?}");
     }
-    let cli = parse(&["--device", "tcp://localhost:9000", "system", "reboot"]).unwrap();
-    assert_eq!(cli.device.as_deref(), Some("tcp://localhost:9000"));
+    let cli = parse(&["--device", "ws://localhost:9000", "system", "reboot"]).unwrap();
+    assert_eq!(cli.device.as_deref(), Some("ws://localhost:9000"));
     let cli = parse(&[
         "system",
         "reboot",
         "-D",
-        "tcp://localhost:9000",
+        "ws://localhost:9000",
         "--timeout",
         "3",
     ])
     .unwrap();
     assert_eq!(
         (cli.device.as_deref(), cli.timeout),
-        (Some("tcp://localhost:9000"), 3)
+        (Some("ws://localhost:9000"), 3)
     );
 }
 

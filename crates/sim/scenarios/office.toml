@@ -1,7 +1,7 @@
 # An office: the defaults of the simulator, a CO2 rise at 30 s and a particle
 # sensor that fails for 15 s.
 #
-#   cargo run -p altruist-urban --bin altruist-urban --features std,std-tcp,sensor-simulator -- --scenario crates/sim/scenarios/office.toml
+#   cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator -- --scenario crates/sim/scenarios/office.toml
 
 [device]
 name = "urban-sim"

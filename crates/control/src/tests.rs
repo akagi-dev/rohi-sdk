@@ -1871,22 +1871,22 @@ fn closing_a_session_releases_only_its_streams() {
 mod link_security {
     use super::*;
 
-    const TCP: LinkSecurity = LinkSecurity {
+    const WS: LinkSecurity = LinkSecurity {
         encrypted: false,
         authenticated: false,
         session: 11,
-        transport: Transport::Tcp,
+        transport: Transport::Ws,
     };
     const BLE: LinkSecurity = LinkSecurity {
         session: 12,
         transport: Transport::Ble,
-        ..TCP
+        ..WS
     };
-    // A TCP connection that completed the handshake of `rohi-control-tcp`.
-    const TCP_SECURE: LinkSecurity = LinkSecurity {
+    // A WS connection that completed the handshake of `rohi-control-ws`.
+    const WS_SECURE: LinkSecurity = LinkSecurity {
         encrypted: true,
         authenticated: true,
-        ..TCP
+        ..WS
     };
 
     fn entropy(out: &mut [u8]) -> bool {
@@ -1925,33 +1925,33 @@ mod link_security {
     }
 
     #[test]
-    fn reads_are_open_and_privileged_requests_need_a_secured_link_on_restricted_tcp() {
+    fn reads_are_open_and_privileged_requests_need_a_secured_link_on_restricted_ws() {
         restricted!(controller, access);
         assert!(matches!(
-            call(&controller, &TCP, Call::GetInfo(pb::GetInfoRequest {})),
+            call(&controller, &WS, Call::GetInfo(pb::GetInfoRequest {})),
             Reply::GetInfo(_)
         ));
         // No key is provisioned: the reason says so.
         assert_eq!(
-            reason(&call(&controller, &TCP, mutate())),
+            reason(&call(&controller, &WS, mutate())),
             (pb::ErrorCode::PermissionDenied, "no_psk")
         );
-        access.set_tcp_psk(true);
+        access.set_ws_psk(true);
         assert_eq!(
-            reason(&call(&controller, &TCP, mutate())),
+            reason(&call(&controller, &WS, mutate())),
             (pb::ErrorCode::PermissionDenied, "encryption_required")
         );
-        // Encrypted alone is not enough on TCP: the client must be authenticated too.
+        // Encrypted alone is not enough on WS: the client must be authenticated too.
         let unauthenticated = LinkSecurity {
             encrypted: true,
-            ..TCP
+            ..WS
         };
         assert_eq!(
             reason(&call(&controller, &unauthenticated, mutate())).1,
             "encryption_required"
         );
         assert_eq!(
-            error_code(&call(&controller, &TCP_SECURE, mutate())),
+            error_code(&call(&controller, &WS_SECURE, mutate())),
             pb::ErrorCode::NotFound
         );
         // Every decoded request is counted once, the refused ones too, and a refusal is no error.
@@ -1962,15 +1962,15 @@ mod link_security {
     #[test]
     fn the_psk_state_is_a_flag_and_a_generation_never_a_key() {
         let access = ControlAccess::new(entropy);
-        assert!(!access.tcp_psk_enrolled());
-        let before = access.tcp_psk_epoch();
-        access.set_tcp_psk(true);
-        assert!(access.tcp_psk_enrolled());
-        assert_ne!(access.tcp_psk_epoch(), before);
-        let before = access.tcp_psk_epoch();
-        access.set_tcp_psk(false);
-        assert!(!access.tcp_psk_enrolled());
-        assert_ne!(access.tcp_psk_epoch(), before);
+        assert!(!access.ws_psk_enrolled());
+        let before = access.ws_psk_epoch();
+        access.set_ws_psk(true);
+        assert!(access.ws_psk_enrolled());
+        assert_ne!(access.ws_psk_epoch(), before);
+        let before = access.ws_psk_epoch();
+        access.set_ws_psk(false);
+        assert!(!access.ws_psk_enrolled());
+        assert_ne!(access.ws_psk_epoch(), before);
         let mut random = [0u8; 4];
         assert!(access.fill_random(&mut random));
         assert_eq!(random, [0xA5; 4]);
@@ -1995,8 +1995,8 @@ mod link_security {
             pb::ErrorCode::NotFound
         );
         const { assert!(!BLE.encrypted && !BLE.authenticated) };
-        // TCP stays restricted.
-        assert_eq!(reason(&call(&controller, &TCP, mutate())).1, "no_psk");
+        // WS stays restricted.
+        assert_eq!(reason(&call(&controller, &WS, mutate())).1, "no_psk");
     }
 
     // A service with one action that carries the key material of a transport.
@@ -2044,17 +2044,17 @@ mod link_security {
         };
         let encrypted_only = LinkSecurity {
             encrypted: true,
-            ..TCP
+            ..WS
         };
         for mode in [
             TransportAccessMode::Open,
             TransportAccessMode::Protected,
             TransportAccessMode::Private,
         ] {
-            access.set_mode(Transport::Tcp, mode);
+            access.set_mode(Transport::Ws, mode);
             // Never over an unprotected link, whatever the mode says (the open modes allow the
             // plain action, which proves the refusal is the action's own).
-            for link in [&TCP, &encrypted_only] {
+            for link in [&WS, &encrypted_only] {
                 let reply = invoke(link, 1);
                 let (code, why) = reason(&reply);
                 assert_eq!(code, pb::ErrorCode::PermissionDenied, "{mode:?} {link:?}");
@@ -2063,16 +2063,16 @@ mod link_security {
                     assert_eq!(why, "encryption_required");
                 }
             }
-            // On a protected TCP link it runs. Open BLE is the accepted insecure state of this phase.
+            // On a protected WS link it runs. Open BLE is the accepted insecure state of this phase.
             assert!(
-                matches!(invoke(&TCP_SECURE, 1), Reply::ActionEmpty(_)),
+                matches!(invoke(&WS_SECURE, 1), Reply::ActionEmpty(_)),
                 "{mode:?}"
             );
             assert!(matches!(invoke(&BLE, 1), Reply::ActionEmpty(_)), "{mode:?}");
         }
         // An action that is not marked is as open as its mode.
-        access.set_mode(Transport::Tcp, TransportAccessMode::Open);
-        assert!(matches!(invoke(&TCP, 2), Reply::ActionEmpty(_)));
+        access.set_mode(Transport::Ws, TransportAccessMode::Open);
+        assert!(matches!(invoke(&WS, 2), Reply::ActionEmpty(_)));
     }
 
     #[test]
@@ -2092,43 +2092,43 @@ mod link_security {
             (TransportAccessMode::Private, false, false, false),
         ];
         for (mode, can_read, can_mutate, can_provision) in table {
-            access.set_mode(Transport::Tcp, mode);
+            access.set_mode(Transport::Ws, mode);
             assert_eq!(
-                allowed(&call(&controller, &TCP, read())),
+                allowed(&call(&controller, &WS, read())),
                 can_read,
                 "{mode:?}"
             );
             assert_eq!(
-                allowed(&call(&controller, &TCP, mutate())),
+                allowed(&call(&controller, &WS, mutate())),
                 can_mutate,
                 "{mode:?}"
             );
             assert_eq!(
-                allowed(&call(&controller, &TCP, provision())),
+                allowed(&call(&controller, &WS, provision())),
                 can_provision,
                 "{mode:?}"
             );
             // A connection that completed the handshake may do all three in every mode.
-            assert!(allowed(&call(&controller, &TCP_SECURE, read())), "{mode:?}");
+            assert!(allowed(&call(&controller, &WS_SECURE, read())), "{mode:?}");
             assert!(
-                allowed(&call(&controller, &TCP_SECURE, mutate())),
+                allowed(&call(&controller, &WS_SECURE, mutate())),
                 "{mode:?}"
             );
             assert!(
-                allowed(&call(&controller, &TCP_SECURE, provision())),
+                allowed(&call(&controller, &WS_SECURE, provision())),
                 "{mode:?}"
             );
             // Encrypted without being authenticated proves nothing.
             let half = LinkSecurity {
                 encrypted: true,
-                ..TCP
+                ..WS
             };
             assert_eq!(
                 allowed(&call(&controller, &half, mutate())),
                 can_mutate,
                 "{mode:?}"
             );
-            // BLE is untouched by the mode of TCP.
+            // BLE is untouched by the mode of WS.
             assert!(allowed(&call(&controller, &BLE, mutate())), "{mode:?}");
         }
     }
@@ -2138,17 +2138,17 @@ mod link_security {
         restricted!(controller, access);
         let mut out = [0u8; limits::MAX_RESPONSE_LEN];
         // Not a request: not counted.
-        block_on(controller.handle(&TCP, &[0xFF, 0xFF], &mut out));
+        block_on(controller.handle(&WS, &[0xFF, 0xFF], &mut out));
         assert_eq!(access.requests(), 0);
-        let _ = call(&controller, &TCP, Call::GetInfo(pb::GetInfoRequest {}));
-        let _ = call(&controller, &TCP, mutate());
+        let _ = call(&controller, &WS, Call::GetInfo(pb::GetInfoRequest {}));
+        let _ = call(&controller, &WS, mutate());
         let _ = call(&controller, &BLE, mutate());
         assert_eq!(access.requests(), 3);
         assert_eq!(access.errors(), 0);
-        access.transport_error(Transport::Tcp, 1);
+        access.transport_error(Transport::Ws, 1);
         access.transport_error(Transport::Ble, 2);
         assert_eq!(access.errors(), 2);
-        assert_eq!(access.stats(Transport::Tcp).errors, 1);
+        assert_eq!(access.stats(Transport::Ws).errors, 1);
     }
 
     #[test]
@@ -2159,9 +2159,9 @@ mod link_security {
         // Absent by build is not a failure, whatever the state says.
         access.set_state(Transport::Ble, EndpointState::Failed);
         assert_eq!(access.availability(), None);
-        access.expect(Transport::Tcp);
+        access.expect(Transport::Ws);
         assert_eq!(access.availability(), Starting);
-        access.set_state(Transport::Tcp, EndpointState::Running);
+        access.set_state(Transport::Ws, EndpointState::Running);
         assert_eq!(access.availability(), All);
         access.expect(Transport::Ble);
         assert_eq!(access.availability(), Some);
@@ -2169,22 +2169,22 @@ mod link_security {
         assert_eq!(access.availability(), All);
         access.set_state(Transport::Ble, EndpointState::Disabled);
         assert_eq!(access.availability(), Starting);
-        access.set_state(Transport::Tcp, EndpointState::Failed);
+        access.set_state(Transport::Ws, EndpointState::Failed);
         access.set_state(Transport::Ble, EndpointState::Failed);
         assert_eq!(access.availability(), Failed);
         // Sessions, counters, mode and key do not move it.
-        access.session_opened(Transport::Tcp);
-        access.transport_error(Transport::Tcp, 1);
-        access.set_tcp_psk(true);
+        access.session_opened(Transport::Ws);
+        access.transport_error(Transport::Ws, 1);
+        access.set_ws_psk(true);
         assert_eq!(access.availability(), Failed);
     }
 
     #[test]
-    fn an_open_tcp_endpoint_allows_privileged_requests() {
+    fn an_open_ws_endpoint_allows_privileged_requests() {
         restricted!(controller, access);
-        access.set_mode(Transport::Tcp, TransportAccessMode::Open);
+        access.set_mode(Transport::Ws, TransportAccessMode::Open);
         assert_eq!(
-            error_code(&call(&controller, &TCP, mutate())),
+            error_code(&call(&controller, &WS, mutate())),
             pb::ErrorCode::NotFound
         );
     }
@@ -2192,7 +2192,7 @@ mod link_security {
     #[test]
     fn nothing_in_a_request_can_raise_the_security_of_a_link() {
         restricted!(controller, access);
-        access.set_tcp_psk(true);
+        access.set_ws_psk(true);
         // Bytes that look like some other wrapper are not a request at all: refused as such,
         // and a plain mutation stays refused on the same link.
         let mut wire = [0u8; 16];
@@ -2207,7 +2207,7 @@ mod link_security {
             &wire[..len],
             &[0xDA, 0x01, 0x04, 0x0A, 0x02, 0x08, 0x01][..],
         ] {
-            let n = block_on(controller.handle(&TCP, bytes, &mut out));
+            let n = block_on(controller.handle(&WS, bytes, &mut out));
             let reply = decode::<pb::Response>(&out[..n]).unwrap().response.unwrap();
             assert!(matches!(
                 error_code(&reply),
@@ -2809,7 +2809,7 @@ fn two_sessions_may_hold_a_view_with_the_same_id_and_neither_loses_its_pages() {
 
 #[test]
 fn a_link_always_names_its_transport_and_starts_unprotected() {
-    for transport in [Transport::Ble, Transport::Tcp] {
+    for transport in [Transport::Ble, Transport::Ws] {
         let link = LinkSecurity::new(transport);
         assert_eq!(
             (

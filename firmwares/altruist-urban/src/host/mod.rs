@@ -30,18 +30,18 @@
 //! FileFlash (rohi-sim) -----------ConfigStorage--> ConfigStore owner
 //! SimWifi (rohi-sim) -------------WifiBackend----> WifiManager
 //! SimIp<NativeIp> ----------------IpBackend------> NetworkHandle --> NTP, telemetry
-//! TcpAcceptor (std-tcp) ----------rohi-control-tcp -+
+//! TcpAcceptor (std-ws) ----------rohi-control-ws -+
 //! BlueZ peripheral (std-ble) -----rohi-control-ble -+--> Controller --> UrbanDevice
 //! ```
 //!
 //! | Feature | Adds |
 //! |---------|------|
 //! | `std` | the platform, the binary `altruist-urban`, the development-management interface |
-//! | `std-tcp` | the control transport over TCP |
+//! | `std-ws` | the control transport over WebSocket |
 //! | `std-ble` | the control transport over a BlueZ BLE peripheral (Linux) |
 //! | `sensor-simulator` | simulated sensors and scenarios; without it no sensor task runs |
 //!
-//! TCP and BLE are independent and can be combined. What is simulated is the
+//! WebSocket and BLE are independent and can be combined. What is simulated is the
 //! world behind the backends (`rohi-sim`); what is not: CPU timing, RF, the real
 //! Wi-Fi protocol, electrical bus behaviour, memory layout and power use.
 

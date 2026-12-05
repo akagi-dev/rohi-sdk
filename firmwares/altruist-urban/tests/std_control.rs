@@ -17,7 +17,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 //! The managed control endpoints of the std platform end to end: the access
-//! modes of the TCP endpoint, the pre-shared key and the secure channel.
+//! modes of the WebSocket endpoint, the pre-shared key and the secure channel.
 
 mod common;
 
@@ -26,18 +26,18 @@ use std::time::Duration;
 
 use common::*;
 use rohi::model::{EntryState, Value};
-use rohi::{Device, Error, TcpKey, TcpLink};
+use rohi::{Device, Error, WsKey, WsLink};
 use tempfile::TempDir;
 
-const TCP_ACCESS_MODE: u32 = 1;
-const TCP_PORT: u32 = 3;
+const WS_ACCESS_MODE: u32 = 1;
+const WS_PORT: u32 = 3;
 const SSID: u32 = wireless::WIFI_SSID;
 
-fn key(seed: u8) -> TcpKey {
-    TcpKey::from_bytes([seed; 32]).unwrap()
+fn key(seed: u8) -> WsKey {
+    WsKey::from_bytes([seed; 32]).unwrap()
 }
 
-fn key_file(dir: &Path, name: &str, key: &TcpKey) -> std::path::PathBuf {
+fn key_file(dir: &Path, name: &str, key: &WsKey) -> std::path::PathBuf {
     let path = dir.join(name);
     let hex: String = key
         .as_bytes()
@@ -58,9 +58,9 @@ fn key_file(dir: &Path, name: &str, key: &TcpKey) -> std::path::PathBuf {
 }
 
 /// Asks the device for a new key; the device generates it.
-async fn generate_psk(device: &mut Device<TcpLink>) -> Result<TcpKey, Error> {
+async fn generate_psk(device: &mut Device<WsLink>) -> Result<WsKey, Error> {
     let record = device
-        .invoke_inline("control", "tcp_generate_psk", &[])
+        .invoke_inline("control", "ws_generate_psk", &[])
         .await?;
     let bytes = record
         .iter()
@@ -69,10 +69,10 @@ async fn generate_psk(device: &mut Device<TcpLink>) -> Result<TcpKey, Error> {
             _ => None,
         })
         .expect("the result carries the key");
-    Ok(TcpKey::from_bytes(bytes.try_into().expect("32 bytes")).unwrap())
+    Ok(WsKey::from_bytes(bytes.try_into().expect("32 bytes")).unwrap())
 }
 
-async fn patch_ssid(device: &mut Device<TcpLink>, ssid: &str) -> Result<(), Error> {
+async fn patch_ssid(device: &mut Device<WsLink>, ssid: &str) -> Result<(), Error> {
     device
         .config_patch("wireless", &[set(SSID, text(ssid))], false)
         .await
@@ -94,7 +94,7 @@ fn counter(status: &std::collections::HashMap<String, Value>, name: &str) -> u64
 }
 
 /// The effective value of a field of the `control` config section.
-async fn control_setting(device: &mut Device<TcpLink>, field: u32) -> Option<Value> {
+async fn control_setting(device: &mut Device<WsLink>, field: u32) -> Option<Value> {
     let values = device.config_get("control").await.unwrap();
     values
         .entries
@@ -108,7 +108,7 @@ async fn control_setting(device: &mut Device<TcpLink>, field: u32) -> Option<Val
 
 /// Whether a client without a key is served at all: a plaintext connection that answers `info`.
 async fn plain_is_served(sim: &Sim) -> bool {
-    let link = TcpLink::connect(&sim.control.to_string(), Duration::from_secs(10)).await;
+    let link = WsLink::connect(&sim.control.to_string(), Duration::from_secs(10)).await;
     let Ok(link) = link else {
         return false;
     };
@@ -139,7 +139,7 @@ async fn one_control_service_and_section_are_discoverable_with_their_defaults() 
     let values = device.config_get("control").await.unwrap();
     assert_eq!(values.entries.len(), 3);
     assert_eq!(
-        control_setting(&mut device, TCP_ACCESS_MODE).await,
+        control_setting(&mut device, WS_ACCESS_MODE).await,
         Some(Value::Enum("protected".into()))
     );
     assert_eq!(
@@ -147,7 +147,7 @@ async fn one_control_service_and_section_are_discoverable_with_their_defaults() 
         Some(text("127.0.0.1"))
     );
     assert_eq!(
-        control_setting(&mut device, TCP_PORT).await,
+        control_setting(&mut device, WS_PORT).await,
         Some(Value::U64(9300))
     );
 
@@ -161,15 +161,12 @@ async fn one_control_service_and_section_are_discoverable_with_their_defaults() 
             "ble_sessions",
             "errors",
             "requests",
-            "tcp_sessions",
-            "tcp_state"
+            "ws_sessions",
+            "ws_state"
         ]
     );
-    assert_eq!(
-        status.get("tcp_state"),
-        Some(&Value::Enum("running".into()))
-    );
-    assert_eq!(counter(&status, "tcp_sessions"), 1);
+    assert_eq!(status.get("ws_state"), Some(&Value::Enum("running".into())));
+    assert_eq!(counter(&status, "ws_sessions"), 1);
     assert_eq!(counter(&status, "ble_sessions"), 0);
     assert_eq!(counter(&status, "errors"), 0);
     assert!(counter(&status, "requests") >= 1);
@@ -184,10 +181,7 @@ async fn a_protected_endpoint_without_a_key_reads_and_refuses_the_rest() {
     // Reads work and the endpoint is running although there is no key.
     plain.info().await.unwrap();
     let status = fields(&mut plain, "control").await;
-    assert_eq!(
-        status.get("tcp_state"),
-        Some(&Value::Enum("running".into()))
-    );
+    assert_eq!(status.get("ws_state"), Some(&Value::Enum("running".into())));
     // A missing key is not a fault of the service: no issue, and the health is ok.
     let (health, issues) = summary(&mut plain, "control").await;
     assert_eq!(health, rohi::model::ServiceHealth::Ok);
@@ -204,17 +198,15 @@ async fn a_protected_endpoint_without_a_key_reads_and_refuses_the_rest() {
 
     // A client that asks for the handshake cannot authenticate to a device that has no key.
     let result =
-        TcpLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &key(1)).await;
+        WsLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &key(1)).await;
     if let Ok(link) = result {
         let mut device = Device::new(link);
         device.set_timeout(Duration::from_secs(5));
         assert!(device.info().await.is_err());
     }
-    eventually("missing key warning", Duration::from_secs(10), async || {
-        let log = sim.log();
-        log.contains("No pre-shared key").then_some(())
-    })
-    .await;
+    let mut device = sim.device().await;
+    assert_eq!(counter(&fields(&mut device, "control").await, "errors"), 1);
+    drop(device);
     sim.stop();
 }
 
@@ -222,7 +214,7 @@ async fn a_protected_endpoint_without_a_key_reads_and_refuses_the_rest() {
 async fn a_protected_endpoint_serves_plaintext_reads_and_the_key_serves_everything() {
     let dir = TempDir::new().unwrap();
     let psk = key(7);
-    let file = key_file(dir.path(), "tcp.key", &psk);
+    let file = key_file(dir.path(), "ws.key", &psk);
     let sim = Sim::start(&Launch::new().protected().psk_file(&file));
 
     // Authenticated: reads, changes and what they read back.
@@ -264,7 +256,7 @@ async fn a_protected_endpoint_serves_plaintext_reads_and_the_key_serves_everythi
         counter(&fields(&mut device, "control").await, "errors")
     };
     let stranger =
-        TcpLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &key(8)).await;
+        WsLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &key(8)).await;
     assert!(
         matches!(stranger, Err(Error::Unauthorized(_))),
         "a device is not trusted that cannot prove the key"
@@ -294,7 +286,7 @@ const WAIT: Duration = Duration::from_secs(10);
 async fn a_private_endpoint_serves_only_the_authenticated_and_never_falls_back_to_plaintext() {
     let dir = TempDir::new().unwrap();
     let psk = key(5);
-    let file = key_file(dir.path(), "tcp.key", &psk);
+    let file = key_file(dir.path(), "ws.key", &psk);
     let sim = Sim::start(&Launch::new().private().psk_file(&file));
 
     // Not even a read in plaintext.
@@ -304,10 +296,7 @@ async fn a_private_endpoint_serves_only_the_authenticated_and_never_falls_back_t
     device.info().await.unwrap();
     patch_ssid(&mut device, "private").await.unwrap();
     let status = fields(&mut device, "control").await;
-    assert_eq!(
-        status.get("tcp_state"),
-        Some(&Value::Enum("running".into()))
-    );
+    assert_eq!(status.get("ws_state"), Some(&Value::Enum("running".into())));
     // Refusing plaintext is policy, not a failure.
     assert_eq!(counter(&status, "errors"), 0);
     drop(device);
@@ -318,7 +307,7 @@ async fn a_private_endpoint_serves_only_the_authenticated_and_never_falls_back_t
     let sim = Sim::start(&Launch::new().private());
     assert!(!plain_is_served(&sim).await);
     let result =
-        TcpLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &key(5)).await;
+        WsLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &key(5)).await;
     if let Ok(link) = result {
         let mut device = Device::new(link);
         device.set_timeout(Duration::from_secs(5));
@@ -360,7 +349,7 @@ async fn a_key_is_rotated_over_the_secure_channel_and_ends_the_old_connections()
 
     // The old key is refused from now on; the new one is served.
     let refused =
-        TcpLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &old).await;
+        WsLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &old).await;
     assert!(matches!(refused, Err(Error::Unauthorized(_))));
     let mut device = sim.secure_device(&new).await;
     patch_ssid(&mut device, "rotated").await.unwrap();
@@ -388,7 +377,7 @@ async fn a_stored_key_and_mode_survive_a_restart_and_a_factory_reset_removes_the
     device
         .config_patch(
             "control",
-            &[set(TCP_ACCESS_MODE, Value::Enum("private".into()))],
+            &[set(WS_ACCESS_MODE, Value::Enum("private".into()))],
             false,
         )
         .await
@@ -411,7 +400,7 @@ async fn a_stored_key_and_mode_survive_a_restart_and_a_factory_reset_removes_the
         .unwrap();
     drop(device);
     let refused =
-        TcpLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &psk).await;
+        WsLink::connect_secure(&sim.control.to_string(), Duration::from_secs(10), &psk).await;
     let log = sim.log();
     match refused {
         Err(_) => {}
@@ -424,42 +413,35 @@ async fn a_stored_key_and_mode_survive_a_restart_and_a_factory_reset_removes_the
     sim.stop();
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_client_that_fails_the_proof_is_counted_once_and_never_processed() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
+#[test]
+fn a_client_that_fails_the_proof_is_counted_once_and_never_processed() {
     let dir = TempDir::new().unwrap();
     let psk = key(7);
-    let file = key_file(dir.path(), "tcp.key", &psk);
+    let file = key_file(dir.path(), "ws.key", &psk);
     let sim = Sim::start(&Launch::new().protected().psk_file(&file));
 
     // A client that sends a well-formed hello and a final message that proves nothing, followed by
     // a request in the clear: the device ends the connection and answers nothing.
-    let mut stream = tokio::net::TcpStream::connect(sim.control).await.unwrap();
+    let mut stream = common::RawWs::connect(sim.control, None).unwrap();
     let mut hello = [0u8; 37];
     hello[..4].copy_from_slice(b"ROHI");
     hello[4] = 1;
     hello[5..].fill(0x66);
-    stream.write_all(&hello).await.unwrap();
-    let mut server_hello = [0u8; 69];
-    stream.read_exact(&mut server_hello).await.unwrap();
-    stream.write_all(&[0u8; 32]).await.unwrap();
-    stream
-        .write_all(&[4, 0, 0, 0, 0x08, 1, 0x10, 1])
-        .await
-        .unwrap();
-    let mut rest = Vec::new();
-    let read = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut rest)).await;
-    assert!(matches!(read, Ok(Ok(0))), "{read:?}");
-    assert!(
-        rest.is_empty(),
-        "nothing is answered to a client that did not authenticate"
-    );
+    stream.send(&hello);
+    assert_eq!(stream.receive().unwrap().len(), 69);
+    stream.send(&[0u8; 32]);
+    assert!(stream.receive().is_none());
+    drop(stream);
 
-    let mut device = sim.secure_device(&psk).await;
-    let status = fields(&mut device, "control").await;
-    assert_eq!(counter(&status, "errors"), 1, "{status:?}");
-    drop(device);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut device = sim.secure_device(&psk).await;
+        let status = fields(&mut device, "control").await;
+        assert_eq!(counter(&status, "errors"), 1, "{status:?}");
+    });
     sim.stop();
 }
 
@@ -474,14 +456,11 @@ async fn a_taken_stored_port_fails_the_endpoint_and_nothing_else() {
     let sim = Sim::start(&Launch::new().storage(&storage));
     let mut device = sim.device().await;
     device
-        .config_patch("control", &[set(TCP_PORT, Value::U64(port.into()))], false)
+        .config_patch("control", &[set(WS_PORT, Value::U64(port.into()))], false)
         .await
         .unwrap();
     let status = fields(&mut device, "control").await;
-    assert_eq!(
-        status.get("tcp_state"),
-        Some(&Value::Enum("running".into()))
-    );
+    assert_eq!(status.get("ws_state"), Some(&Value::Enum("running".into())));
     drop(device);
     assert!(sim.stop().success());
 
@@ -493,7 +472,11 @@ async fn a_taken_stored_port_fails_the_endpoint_and_nothing_else() {
             .arg("--manage-port")
             .arg("0"),
     );
-    let log = sim.log();
-    assert!(log.contains("cannot listen"), "{log}");
+    eventually(
+        "listener bind failure",
+        Duration::from_secs(10),
+        async || sim.log().contains("cannot listen").then_some(()),
+    )
+    .await;
     assert!(sim.stop().success());
 }

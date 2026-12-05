@@ -86,7 +86,7 @@ pub enum ColorChoice {
 )]
 pub struct Cli {
     /// Target device: advertised name, ID, or a unique prefix or suffix of
-    /// either; or a URI such as ble://NAME or tcp://HOST:PORT. Without it the
+    /// either; or a URI such as ble://NAME or ws://HOST:PORT. Without it the
     /// only device found is used, or you choose among several.
     #[arg(
         short = 'D',
@@ -121,7 +121,7 @@ pub struct Cli {
     )]
     pub color: ColorChoice,
 
-    /// How long to search for the target device, or to connect to a TCP
+    /// How long to search for the target device, or to connect to a WebSocket
     /// endpoint.
     #[arg(
         long,
@@ -132,7 +132,7 @@ pub struct Cli {
     )]
     pub scan_timeout: u64,
 
-    /// File with the pre-shared key of a TCP endpoint (64 hex characters). With
+    /// File with the pre-shared key of a WebSocket endpoint (64 hex characters). With
     /// it `rohi` completes the handshake and encrypts every request: the way to
     /// change or provision a `protected` endpoint, and the only way into a
     /// `private` one. Without it requests are plaintext, which a `protected`

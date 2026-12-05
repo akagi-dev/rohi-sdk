@@ -3,7 +3,7 @@
 # Missing evidence is `not-verified`, never success or failure. `hardware_verification = "verified"` requires a
 # `hw-report` evidence item.
 schema_version = 1
-reviewed = "2026-11-30"
+reviewed = "2026-12-01"
 
 # --- Boards ---------------------------------------------------------------------------------------------------
 
@@ -135,10 +135,17 @@ provides = "configuration, status and actions for the `rohi` client over BLE"
 source = "crates/control-ble"
 
 [[capability]]
+id = "ws-control"
+kind = "interface"
+name = "WebSocket control plane"
+provides = "binary RFC 6455 control over Wi-Fi/IP with a device-generated PSK secure channel; private access by default on Urban ESP, sharing the BLE control worker; enabled unless built with no-ws"
+source = "crates/control-ws"
+
+[[capability]]
 id = "control-access"
 kind = "service"
 name = "Managed control endpoints and transport security"
-provides = "the `control` section and the `control` service (TCP access mode `open`, `protected` or `private`; the BLE endpoint is open; five status fields), the device-generated TCP pre-shared key (`control.tcp_generate_psk`), and the TCP preamble, handshake and XChaCha20-Poly1305 records (plaintext reads served in `protected`; no forward secrecy)"
+provides = "the `control` section and service (WebSocket access mode `open`, `protected` or `private`; the BLE endpoint is open), the device-generated pre-shared key (`control.ws_generate_psk`), and the WebSocket binary preamble, handshake and XChaCha20-Poly1305 records (plaintext reads served in `protected`; no forward secrecy)"
 source = "crates/control-endpoints"
 
 [[capability]]
@@ -312,14 +319,26 @@ reference = "crates/control-ble"
 [[evidence]]
 id = "src-control-endpoints"
 kind = "source"
-title = "rohi-control-endpoints, rohi-control-tcp (secure channel), rohi-control (hub, access policy)"
+title = "rohi-control-endpoints, rohi-control-ws (secure channel), rohi-control (hub, access policy)"
 reference = "crates/control-endpoints"
 
 [[evidence]]
 id = "test-std-control"
 kind = "test"
-title = "altruist-urban host process: access modes, pre-shared key and the secure channel over TCP"
+title = "altruist-urban host process: access modes, pre-shared key and the secure channel over WebSocket"
 reference = "firmwares/altruist-urban/tests/std_control.rs"
+
+[[evidence]]
+id = "src-control-ws"
+kind = "source"
+title = "rohi-control-ws: binary WebSocket transport and PSK channel"
+reference = "crates/control-ws"
+
+[[evidence]]
+id = "test-control-ws"
+kind = "test"
+title = "rohi-control-ws transport tests"
+reference = "crates/control-ws/src/tests.rs"
 
 [[evidence]]
 id = "src-config-esp"
@@ -1339,8 +1358,8 @@ simulation = "none"
 target_build = "ci-built"
 hardware_verification = "not-verified"
 limitations = [
-  "BLE is open by default: anyone in radio range can change the configuration, provision the identity and enroll the administrator key; restricting TCP does not secure the device while BLE stays open.",
-  "A signature authenticates one request; there is no confidentiality and the device is not authenticated to the client (no TLS or Noise).",
+  "BLE is open: anyone in radio range can change the configuration, provision the identity and generate the WebSocket key; restricting WebSocket does not secure the device while BLE stays open.",
+  "WebSocket PSK sessions authenticate both peers and encrypt messages, but have no forward secrecy or native TLS.",
   "The stack high-water mark of the control worker are not measured on a device.",
 ]
 evidence = [
@@ -1350,6 +1369,42 @@ evidence = [
   "ci-workflow",
   "doc-hwtest",
 ]
+
+[[entry]]
+hardware = "altruist-urban-esp32c3"
+firmware = "rohi-altruist-urban"
+capability = "ws-control"
+board_part = "not-applicable"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "passing"
+simulation = "none"
+target_build = "ci-built"
+hardware_verification = "not-verified"
+limitations = [
+  "Default-enabled on Urban; no-ws opts out. Private access and wildcard bind are the ESP defaults; a first PSK must be generated over open BLE.",
+  "All eight WebSocket hardware scenarios remain unverified, including coexistence, live reconfiguration, recovery and stack/heap measurements.",
+  "No native TLS or forward secrecy; browser Origins require an exact compile-time ROHI_WS_ORIGIN allowlist entry.",
+]
+evidence = ["src-control-ws", "test-control-ws", "src-control-endpoints", "src-fw-main", "ci-workflow", "doc-hwtest", "doc-resource-budget"]
+
+[[entry]]
+hardware = "altruist-urban-esp32c6"
+firmware = "rohi-altruist-urban"
+capability = "ws-control"
+board_part = "not-applicable"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "passing"
+simulation = "none"
+target_build = "ci-built"
+hardware_verification = "not-verified"
+limitations = [
+  "Default-enabled on Urban; no-ws opts out. Private access and wildcard bind are the ESP defaults; a first PSK must be generated over open BLE.",
+  "All eight WebSocket hardware scenarios remain unverified, including coexistence, live reconfiguration, recovery and stack/heap measurements.",
+  "No native TLS or forward secrecy; browser Origins require an exact compile-time ROHI_WS_ORIGIN allowlist entry.",
+]
+evidence = ["src-control-ws", "test-control-ws", "src-control-endpoints", "src-fw-main", "ci-workflow", "doc-hwtest", "doc-resource-budget"]
 
 [[entry]]
 hardware = "altruist-urban-esp32c6"
@@ -1363,8 +1418,8 @@ simulation = "none"
 target_build = "ci-built"
 hardware_verification = "not-verified"
 limitations = [
-  "BLE is open by default: anyone in radio range can change the configuration, provision the identity and enroll the administrator key; restricting TCP does not secure the device while BLE stays open.",
-  "A signature authenticates one request; there is no confidentiality and the device is not authenticated to the client (no TLS or Noise).",
+  "BLE is open: anyone in radio range can change the configuration, provision the identity and generate the WebSocket key; restricting WebSocket does not secure the device while BLE stays open.",
+  "WebSocket PSK sessions authenticate both peers and encrypt messages, but have no forward secrecy or native TLS.",
   "The stack high-water mark of the control worker are not measured on a device.",
 ]
 evidence = [
@@ -1388,7 +1443,7 @@ target_build = "ci-built"
 hardware_verification = "not-verified"
 limitations = [
   "The chip reset after the grace period and the formatting of the configuration partition by `system.factory_reset` are not run on a device; the host process stands in for them in the tests.",
-  "Both actions are Mutate: open to any client in BLE range (the BLE control endpoint is open in this build) and, over TCP, need the authenticated and encrypted connection of the pre-shared key unless the mode of the endpoint (`tcp_access_mode`) is `open`.",
+  "Both actions are Mutate: open to any client in BLE range (the BLE control endpoint is open in this build) and, over WebSocket, need the authenticated and encrypted connection of the pre-shared key unless the mode of the endpoint (`ws_access_mode`) is `open`.",
 ]
 evidence = [
   "src-system",
@@ -1413,7 +1468,7 @@ target_build = "ci-built"
 hardware_verification = "not-verified"
 limitations = [
   "The chip reset after the grace period and the formatting of the configuration partition by `system.factory_reset` are not run on a device; the host process stands in for them in the tests.",
-  "Both actions are Mutate: open to any client in BLE range (the BLE control endpoint is open in this build) and, over TCP, need the authenticated and encrypted connection of the pre-shared key unless the mode of the endpoint (`tcp_access_mode`) is `open`.",
+  "Both actions are Mutate: open to any client in BLE range (the BLE control endpoint is open in this build) and, over WebSocket, need the authenticated and encrypted connection of the pre-shared key unless the mode of the endpoint (`ws_access_mode`) is `open`.",
 ]
 evidence = [
   "src-system",

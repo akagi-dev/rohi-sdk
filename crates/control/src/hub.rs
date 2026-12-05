@@ -49,7 +49,7 @@ type Raw = CriticalSectionRawMutex;
 /// every transport of the device.
 ///
 /// Allocated by [`ControlHub::open_session`]; a transport's own counter (a
-/// BLE connection epoch, a TCP accept counter) is not unique across
+/// BLE connection epoch, a WS accept counter) is not unique across
 /// transports and never used as a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionId(u64);
@@ -286,7 +286,7 @@ impl<'a, const SLOTS: usize> ControlHub<'a, SLOTS> {
     }
 
     /// Binds the connection of `session` to the generation of the
-    /// pre-shared key it authenticated with ([`ControlAccess::tcp_psk_epoch`]).
+    /// pre-shared key it authenticated with ([`ControlAccess::ws_psk_epoch`]).
     ///
     /// The worker runs a request of the session only while the key still has
     /// that generation: a request that was queued before the key changed is
@@ -429,7 +429,7 @@ impl<'a, const SLOTS: usize> ControlHub<'a, SLOTS> {
             None => true,
             Some(epoch) => self
                 .access()
-                .is_some_and(|access| access.tcp_psk_epoch() == epoch),
+                .is_some_and(|access| access.ws_psk_epoch() == epoch),
         }
     }
 

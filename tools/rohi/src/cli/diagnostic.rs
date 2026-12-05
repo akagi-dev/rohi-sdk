@@ -274,9 +274,9 @@ fn device_diagnostic(error: &Error) -> Diagnostic {
         Error::Transport(message) => Diagnostic::new(format!("Bluetooth: {message}"))
             .hint("make sure Bluetooth is enabled and the device is in range")
             .hint("a device accepts a single connection: close other apps connected to it"),
-        Error::Tcp(message) => {
-            Diagnostic::new(format!("cannot talk to the device over TCP: {message}"))
-                .hint("is the device running? start the std Altruist Urban with `cargo run -p altruist-urban --bin altruist-urban --features std,std-tcp,sensor-simulator`")
+        Error::Ws(message) => {
+            Diagnostic::new(format!("cannot talk to the device over WebSocket: {message}"))
+                .hint("is the device running? start the std Altruist Urban with `cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator`")
                 .hint("a device accepts a single connection: close other clients connected to it")
         }
         Error::Timeout => Diagnostic::new("timed out waiting for the device")
@@ -312,10 +312,10 @@ fn unauthorized_diagnostic(reason: &str) -> Diagnostic {
     let diagnostic = Diagnostic::new(format!("the device refused the request: {reason}"));
     match reason {
         "no_psk" => diagnostic
-            .hint("no TCP key is provisioned, so nobody can authenticate to the TCP endpoint"),
+            .hint("no WebSocket key is provisioned, so nobody can authenticate to the WebSocket endpoint"),
         "encryption_required" => diagnostic
             .hint("this request needs an encrypted and authenticated link")
-            .hint("connect to the TCP endpoint with the key (the handshake): `--psk-file FILE`"),
+            .hint("connect to the WebSocket endpoint with the key (the handshake): `--psk-file FILE`"),
         "pairing_required" => diagnostic
             .hint("this BLE endpoint is restricted or the request carries a secret: pair with the device first (an encrypted link)"),
         _ => diagnostic,
