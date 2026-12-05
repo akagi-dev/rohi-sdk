@@ -4532,6 +4532,7 @@ version = "0.8.0"
 dependencies = [
  "embassy-futures",
  "embassy-sync 0.8.0",
+ "embassy-time",
  "heapless 0.9.4",
  "log",
  "rohi-service",

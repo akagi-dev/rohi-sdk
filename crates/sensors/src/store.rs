@@ -100,6 +100,14 @@ impl Default for MeasurementStore {
 }
 
 impl MeasurementStore {
+    /// Registers a sensor expected by the firmware before tasks start.
+    ///
+    /// Registration does not imply detection or create measurements. Events
+    /// also register their sensor, for callers without an explicit inventory.
+    pub fn expect_sensor(&mut self, sensor: SensorKind) {
+        self.statuses.expect(sensor);
+    }
+
     /// Create an empty store: no sensor is detected.
     pub const fn new() -> Self {
         let mut policies = [FreshnessPolicy::new(0); SensorKind::COUNT];
@@ -150,6 +158,10 @@ impl MeasurementStore {
     /// a state change, only by `NotDetected`. A BME680 update with no gas
     /// resistance also clears that measurement's previous value and timestamp.
     pub fn apply(&mut self, event: SensorEvent) {
+        self.expect_sensor(match event {
+            SensorEvent::Measurements(update) => update.sensor(),
+            SensorEvent::StateChanged { sensor, .. } | SensorEvent::Error { sensor, .. } => sensor,
+        });
         match event {
             SensorEvent::Measurements(update) => self.apply_update(update),
             SensorEvent::StateChanged { sensor, state, .. } => self.change_state(sensor, state),

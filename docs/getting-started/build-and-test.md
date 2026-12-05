@@ -83,9 +83,9 @@ terminal over a generic Bluetooth serial service.
 | Available service or operation | Use |
 |--------------------------------|-----|
 | Device summary | Firmware/platform identity, uptime and service health |
-| `sensors` | SCD41 CO₂ (ppm), temperature (°C) and humidity (%), sensor health and fault reporting |
-| `scd41` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
-| `bme680` | Sensor model and lifecycle, temperature (°C), humidity (%), pressure (Pa) and raw gas resistance (ohms) |
+| `sensors` | Expected inventory, standard measurements, lifecycle, availability, acquisition and processing diagnostics; see [the common API](https://docs.rs/rohi-sensors/latest/rohi_sensors/#the-sensors-service) |
+| `scd41` | Sensor model only; common runtime information belongs to `sensors` |
+| `bme680` | Sensor model only; standard measurements are read through `sensors.bme680_measurements` |
 | `wireless` | Wi-Fi and BLE status; scan, reconnect and disconnect actions |
 | `wireless` configuration | Wi-Fi and IP settings apply live; BLE name changes require a reboot |
 | `time` | NTP synchronization status; default public servers, not configurable on Insight |

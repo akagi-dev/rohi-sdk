@@ -20,6 +20,8 @@
 //! Robonomics Open Hardware Interface (ROHI): sensor measurements, state and
 //! the managed `sensors` service.
 //!
+//! # Overview
+//!
 //! `rohi-sensors` owns the hardware-independent model of **local physical
 //! sensor observations**: typed units, per-sensor measurements and their
 //! freshness, the sensor state and events, the [`MeasurementStore`], the
@@ -33,7 +35,7 @@
 //! disclosed or know any transport: a consumer such as a telemetry service
 //! adapts a [`runtime::MeasurementHandle`] to its own source model.
 //!
-//! # Quick example
+//! # Quick Example
 //!
 //! A sensor event goes into the store, a snapshot comes out. This is what the
 //! store task of a firmware does with the events of its sensor tasks:
@@ -60,11 +62,11 @@
 //! assert_eq!(bmx280.temperature.state, MeasurementState::Valid);
 //! assert_eq!(snapshot.sensor_statuses.get(SensorKind::Bmx280).state, SensorState::Ready);
 //!
-//! // A sensor that never reported has no entry at all.
+//! // An unreported sensor has no measurement group.
 //! assert!(snapshot.measurements.scd4x.is_none());
 //! ```
 //!
-//! # Core concepts
+//! # Core Concepts
 //!
 //! * **Observations, not interpretation.** Measurements are grouped by the
 //!   physical sensor that produced them. If a BME280 and an SCD4x both report
@@ -88,7 +90,7 @@
 //!   task), the only component that applies events. Other tasks ask it for
 //!   snapshots through a [`runtime::MeasurementHandle`].
 //!
-//! # Architecture
+//! # Architecture and Integration
 //!
 //! ```text
 //! rohi-time    rohi-service
@@ -98,6 +100,8 @@
 //!  rohi-hal   telemetry sources (adapters over a MeasurementHandle)
 //!  drivers
 //! ```
+//!
+//! # API Navigation
 //!
 //! | Module | Role |
 //! |--------|------|
@@ -134,7 +138,42 @@
 //! are absent until the sensor has delivered a value. BME680 measurements are
 //! not fields of this generic service; they remain available in the snapshot.
 //! BME680 state still contributes to service health and issues. Every request
-//! takes a fresh snapshot.
+//! takes a fresh snapshot with a one-second deadline. A missing store owner
+//! makes queries return `Unavailable` and status health `unknown`.
+//!
+//! Firmware calls [`MeasurementStore::expect_sensor`] before sensor tasks start.
+//! An expected sensor remains in [`SensorStatuses::expected`] even when absent
+//! or unable to initialize; an unconfigured sensor is not in that iterator.
+//! Events also register their sensor for existing callers. Registration never
+//! creates a measurement or implies detection.
+//!
+//! Status field `inventory` is one byte: bit `SensorKind::index()` identifies
+//! each expected sensor. The read-only `runtime` action takes `sensor` (the
+//! stable index as `U64`) and returns `status`, `available`, and optional
+//! `last_success_ms`. The lifecycle uses the existing [`SensorState`] enum;
+//! [`SensorStatus`] remains the diagnostic record, not a second lifecycle.
+//! The read-only `errors` action takes the same index and returns
+//! `acquisition_errors`, `processing_errors`, and optional
+//! `last_acquisition_error` and `last_processing_error`.
+//! Unknown indices are invalid arguments; unconfigured sensors are rejected
+//! with `not_expected`. Errors use [`SensorErrorCode`]; counters saturate and
+//! recent errors clear on the next successful update. `last_success_ms` is
+//! the acquisition timestamp of the last processed, reported measurement,
+//! not the time of a raw sample or a dropped/failed processing result.
+//!
+//! `bme680_measurements` is a read-only action returning the four canonical
+//! BME680 measurements, omitting values not yet available (including invalid
+//! gas readings). These queries fit the existing bounded protocol without
+//! increasing global status or action record capacities.
+//!
+//! Optional specialized services expose only model-specific diagnostics,
+//! configuration or operations, never common lifecycle, availability,
+//! measurements, counters, errors or last-success fields. They reuse runtime
+//! handles; commands must go through the runtime/driver, not mutate measurement
+//! state directly. No specialized service is needed for inventory membership.
+//! Processing stays in the runner pipeline; the reporter and event bus feed
+//! the single store downstream. Processing errors leave acquisition state,
+//! availability, values and freshness unchanged.
 //!
 //! ```text
 //! $ rohi status sensors
@@ -147,7 +186,7 @@
 //! scd4x.co2           640 ppm
 //! ```
 //!
-//! # Guarantees & limitations
+//! # Guarantees and Limitations
 //!
 //! * **No allocation.** All types have a fixed size; [`MeasurementStore`],
 //!   [`Measurements`] and [`MeasurementsSnapshot`] are `Copy`.

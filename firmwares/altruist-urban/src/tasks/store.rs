@@ -91,6 +91,15 @@ pub async fn run<C: Clock>(
     after_snapshot: fn(),
 ) -> ! {
     let mut store = MeasurementStore::new();
+    #[cfg(any(not(feature = "std"), feature = "sensor-simulator"))]
+    for sensor in [
+        rohi_sdk::sensors::SensorKind::Bmx280,
+        rohi_sdk::sensors::SensorKind::Scd4x,
+        rohi_sdk::sensors::SensorKind::Sds011,
+        rohi_sdk::sensors::SensorKind::Microphone,
+    ] {
+        store.expect_sensor(sensor);
+    }
     configure(&mut store);
     let mut ticker = Ticker::every(SNAPSHOT_INTERVAL);
 
