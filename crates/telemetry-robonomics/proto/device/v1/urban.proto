@@ -21,7 +21,7 @@ message UrbanSensor {
 
 // Protected measurements, encrypted data serialized using this message
 message EncryptedUrban {
-  // Measurements for encryption 
+  // Measurements for encryption
   repeated UrbanSensor sensors = 1;
 }
 

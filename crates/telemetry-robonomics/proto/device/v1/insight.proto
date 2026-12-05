@@ -20,7 +20,7 @@ message InsightSensor {
 
 // Protected measurements, encrypted data serialized using this message
 message EncryptedInsight {
-  // Measurements for encryption 
+  // Measurements for encryption
   repeated InsightSensor sensors = 1;
 }
 

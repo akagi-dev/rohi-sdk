@@ -128,6 +128,8 @@ The bounds follow the *compiled capabilities*, not the schema alone: the schema 
 message), the encoder never writes more than one entry per supported measurement. A section that would exceed them fails with `TooLarge`;
 nothing is truncated.
 
+After the upstream schema dropped `Meta.node_id` (connectivity-protocol #33, revision `b9974a3`), the limits above are 341 B (`MAX_MESSAGE_LEN`) and 462 B (`MAX_ENVELOPE_LEN`); the measurements in this report predate that change.
+
 **One buffer instead of five.** `RobonomicsFormat::seal` used to hold the sensors, the plaintext (128 B), the ciphertext (144 B), an
 `Encrypted` value, an encoded `Message` (780 B), a separate Ed25519 preimage (828 B) and a `SignedEnvelope` (944 B) at the same time. Now the
 message is encoded to its final place in the caller's packet buffer, `sensor_id || nonce` is staged right in front of it (that is the

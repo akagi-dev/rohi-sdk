@@ -54,7 +54,7 @@
 //!
 //! // `Meta.timestamp` is the telemetry time: Unix UTC milliseconds.
 //! let mut message = Message::default();
-//! message.set_metadata(Meta { node_id: 7, timestamp: 1_700_000_000_123 });
+//! message.set_metadata(Meta { timestamp: 1_700_000_000_123 });
 //!
 //! // `Urban.public` holds at most `limits::MAX_SENSORS_PER_MESSAGE` entries.
 //! let mut urban = Urban::default();
@@ -155,18 +155,16 @@
 //!
 //! The wire format is pinned to
 //! [`airalab/connectivity-protocol`](https://github.com/airalab/connectivity-protocol)
-//! revision `33b4e7ec6eaa19a930b91bfb59bd3337c1ec88ac`, recorded in
+//! revision `b9974a3292e3b836c3e2d1fe78dbe9566fc79aac`, recorded in
 //! `crates/telemetry-robonomics/UPSTREAM_REV`. The `.proto` files (and the
 //! upstream license) are vendored in `crates/telemetry-robonomics/proto/`, so
-//! no build downloads anything. The copy is the pinned revision except for
-//! one deliberate difference: in `device/v1/urban.proto` and
-//! `device/v1/insight.proto` the `private` field is declared as
-//! `repeated bytes private = 2` instead of `repeated crypto.v1.Encrypted`
-//! (same field number and wire type) and the import of
-//! `crypto/v1/encrypted.proto` is dropped; that file is vendored but not
-//! compiled. Changing the pin means replacing the vendored files, updating
-//! `UPSTREAM_REV` and regenerating the golden vectors of
-//! `rohi-connectivity`.
+//! no build downloads anything. The copy is the pinned revision unchanged. The
+//! upstream protocol carries a private section as opaque `bytes`
+//! (`Urban.private`) and does not define the encryption format; the SDK-owned
+//! `crates/telemetry-robonomics/proto-sdk/crypto/v1/encrypted.proto` describes
+//! the section this SDK writes (`crypto.v1.Encrypted`). Changing the pin means
+//! replacing the vendored files, updating `UPSTREAM_REV` and regenerating the
+//! golden vectors of `rohi-connectivity`.
 //!
 //! The reference implementation of the protocol is
 //! [`airalab/robins`](https://github.com/airalab/robins).
@@ -200,9 +198,9 @@ use micropb::{PbDecoder, PbEncoder};
 /// | `MAX_PRIVATE_SECTIONS` | 1 (one recipient per profile) |
 /// | `MAX_PRIVATE_PLAINTEXT_LEN` | 115 B (encoded `EncryptedUrban`, every supported measurement at its largest) |
 /// | `NONCE_XCHACHA_LEN` | 24 B |
-/// | `MAX_ENCRYPTED_LEN` | 207 B (one encoded `crypto.v1.Encrypted`, as this SDK writes it) |
-/// | `MAX_MESSAGE_LEN` | 352 B (full public section and one private section) |
-/// | `MAX_ENVELOPE_LEN` | 473 B (a signed envelope this SDK produces) |
+/// | `MAX_ENCRYPTED_LEN` | 207 B (one encoded encrypted section, as this SDK writes it) |
+/// | `MAX_MESSAGE_LEN` | 341 B (full public section and one private section) |
+/// | `MAX_ENVELOPE_LEN` | 462 B (a signed envelope this SDK produces) |
 ///
 /// The limits follow the **compiled capabilities** of the encoder, not the schema alone: the
 /// encoder writes one sensor entry per supported measurement (8, at most one of each), so a
@@ -299,12 +297,12 @@ impl fmt::Display for DecodeError {
 /// use rohi_telemetry_robonomics::wire::{EncodeError, encode};
 ///
 /// let mut message = Message::default();
-/// message.set_metadata(Meta { node_id: 7, timestamp: 1 });
+/// message.set_metadata(Meta { timestamp: 1 });
 ///
 /// let mut buffer = [0u8; 16];
 /// let len = encode(&message, &mut buffer).unwrap();
-/// // metadata (field 1): node_id (1) = 7, timestamp (2) = 1
-/// assert_eq!(&buffer[..len], &[0x0a, 0x04, 0x08, 0x07, 0x10, 0x01]);
+/// // metadata (field 1): timestamp (2) = 1
+/// assert_eq!(&buffer[..len], &[0x0a, 0x02, 0x10, 0x01]);
 ///
 /// assert_eq!(encode(&message, &mut [0u8; 2]), Err(EncodeError::BufferTooSmall));
 /// ```

@@ -29,7 +29,6 @@
 │                                                                    │
 │  Metadata                                                          │
 │  ┌────────────────────────────────────────────┐                    │
-│  │ node_id: 42                                │                    │
 │  │ timestamp: 1723537200000                   │                    │
 │  └────────────────────────────────────────────┘                    │
 │                                                                    │
@@ -73,7 +72,7 @@ Telemetry message wrapped in a `SignedEnvelope` that provides:
 
 **The signature is computed over the exact bytes of the envelope fields.**
 
-    singature = sing(**sensor_id** <> **nonce** <> **message**)
+    signature = sign(sensor_id <> nonce <> message)
 
 **DO NOT** re-encode envelope. Protobuf serialization is **not deterministic** — re-encoding may produces different bytes, which:
 1. **Breaks the signature** (validation will fail)
@@ -86,7 +85,156 @@ Telemetry message wrapped in a `SignedEnvelope` that provides:
 | **Device** | Serialize once, sign, transmit | ✅ |
 | **Connectivity** | Verify signature, forward envelope | ✅ |
 | **Backend** | Deserialize for indexing, store original bytes | ✅ |
-| **Any** | Decode and re-encode | ❌ **May breaks signature & CID** |
+| **Any** | Decode and re-encode | ❌ **May change signed bytes, CID & GossipSub ID** |
+
+## PubSub Integration
+
+The primary `connectivity-cloud` PubSub broadcaster and fallback Rust `edge pubsub relay`
+MUST publish the same original serialized `SignedEnvelope` bytes to the same topic.
+The `sensors.social` browser clients, broadcaster, and relay MUST all configure the
+GossipSub message ID rule below for every topic, including on receiving nodes. HTTP/MQTT
+ingress and blockchain anchoring are separate from this GossipSub rule.
+
+### GossipSub Message ID v1 (normative)
+
+The keywords MUST, MUST NOT, and SHOULD in this section express protocol requirements.
+For every GossipSub topic on participating nodes, the message ID MUST be the full
+32-byte digest below. Topic names in the examples are test examples, not a new
+topic discovery or routing scheme.
+
+```text
+SHA-256(domain || topic_length || topic || payload)
+```
+
+| Input | Exact encoding |
+|-------|----------------|
+| `domain` | UTF-8 `sensors.social/msgid/v1` followed by one zero byte; hex `73656e736f72732e736f6369616c2f6d736769642f763100` |
+| `topic_length` | Topic **UTF-8 byte length**, as an unsigned 32-bit big-endian integer |
+| `topic` | Exact GossipSub topic name in UTF-8, without normalization |
+| `payload` | Original raw GossipSub message data, including the complete serialized envelope |
+
+Topics exceeding `2^32 - 1` UTF-8 bytes MUST be rejected, not truncated or wrapped.
+An implementation MUST NOT parse, decode, normalize, decompress, or re-serialize the
+payload to calculate this ID. Empty and non-UTF-8 payload bytes are valid hash inputs;
+this does not make them valid telemetry. Topic Unicode normalization, case folding,
+and delimiter insertion are also forbidden.
+
+The digest MUST NOT include the publishing peer, GossipSub sequence number,
+connection, transport, or routing metadata. Implementations MUST NOT truncate,
+rehash, or prepend a multihash prefix to the digest. Adapt it to the local
+GossipSub API without changing its bytes (for example, `Uint8Array` in JS or
+`gossipsub::MessageId::from(digest.to_vec())` in Rust). Hex in the shared vectors is
+only a display encoding; decode it when comparing byte-valued IDs.
+
+This is distinct from the truncated, payload-only Meshtastic reassembly ID in
+[Meshtastic v1](transport/meshtastic/v1.md). Neither ID substitutes for the other.
+
+### Reference calculation and node configuration
+
+The following JS calculation uses Web Crypto, available in browsers and modern Node.js.
+`payload` is a `Uint8Array`. The result is the digest bytes, not a hex string.
+
+```js
+async function sensorsSocialMessageId(topic, payload) {
+  const encoder = new TextEncoder()
+  const domain = encoder.encode('sensors.social/msgid/v1\0')
+  const topicBytes = encoder.encode(topic)
+  if (topicBytes.length > 0xffffffff) throw new RangeError('Topic too long')
+  const input = new Uint8Array(domain.length + 4 + topicBytes.length + payload.length)
+  input.set(domain)
+  new DataView(input.buffer).setUint32(domain.length, topicBytes.length, false)
+  input.set(topicBytes, domain.length + 4)
+  input.set(payload, domain.length + 4 + topicBytes.length)
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', input))
+}
+
+function messageId(message) {
+  return sensorsSocialMessageId(message.topic, message.data)
+}
+```
+
+Adapt the message field names to the installed GossipSub API. Only use the async
+example with APIs that support async message ID callbacks; synchronous APIs need
+a synchronous SHA-256 implementation with exactly the same inputs and digest.
+
+Equivalent Rust calculation using `sha2`:
+
+```rust
+use sha2::{Digest, Sha256};
+
+fn sensors_social_message_id(topic: &str, payload: &[u8]) -> [u8; 32] {
+    let topic_bytes = topic.as_bytes();
+    let length = u32::try_from(topic_bytes.len()).expect("Topic too long");
+    let mut hash = Sha256::new();
+    hash.update(b"sensors.social/msgid/v1\0");
+    hash.update(length.to_be_bytes());
+    hash.update(topic_bytes);
+    hash.update(payload);
+    hash.finalize().into()
+}
+```
+
+In Rust, configure `message_id_fn` to call this calculation with
+`message.topic.as_str()` and `&message.data` for every message. Use the exact wire
+topic name; do not hash a transformed topic identifier. All participating nodes
+must deploy Message ID v1 to provide consistent duplicate suppression.
+These are reference calculations, not changes to the external node implementations.
+
+### Shared conformance vectors
+
+[Message ID v1 vectors](transport/pubsub/message-id-v1.json) are language-neutral.
+Decode `payload_hex` as bytes, UTF-8 encode `topic`, check `topic_length_be_hex`,
+and compare the full digest with `expected_digest_hex`. `origin` and `sequence_hex`
+are test metadata, not hash inputs. The paired primary/fallback entries contain a
+valid Ed25519-signed `SignedEnvelope`; its signature covers `sensor_id || nonce ||
+message` exactly as defined in [envelope.proto](crypto/v1/envelope.proto).
+The arbitrary binary and JSON vectors test hashing only, not envelope validity.
+
+JS and Rust node tests MUST consume all vectors and compare digest bytes.
+Also check that the peer/sequence variants have equal
+IDs and the different-topic, different-payload, and differently spaced raw JSON
+pairs have unequal IDs. This repository has no JS/Rust runtime or test harness;
+these conformance tests belong in the participating implementation repositories.
+
+### Primary/fallback integration test contract
+
+The participating node suites MUST run a real GossipSub integration test (not just
+a hash or mock-cache test) with these steps:
+
+1. Start independent primary and fallback publishing peers and a receiving peer
+   subscribed to `sensors.social/telemetry`. Configure Message ID v1 on all three.
+   Exercise a JS receiver and a Rust receiver, and the actual broadcaster and relay
+   adapters. Wait for connections and subscription propagation before publishing.
+2. Publish the `signed-envelope-primary` vector through the primary path. Wait
+   until the receiver emits one GossipSub message event with the exact fixture bytes;
+   verify the signature through the existing application validation path.
+3. Publish the identical `signed-envelope-fallback` bytes through the fallback
+   path from a distinct peer with a distinct sequence number. Ensure both arrivals
+   occur within the receiver's configured duplicate-cache retention window.
+4. Instrument receipt at the receiver's GossipSub ingress (before deduplication) to
+   prove that both publications actually reached it. Assert equal message IDs and
+   exactly **one** receiver GossipSub message event across both arrivals. A suppressed
+   local publish or an absent fallback arrival is not a successful test.
+5. As controls, send the same bytes on a second topic and different signed envelope
+   bytes on the first topic; each must yield a new event. Repeat the duplicate
+   publication test on a map topic to verify Message ID v1 also applies there.
+
+Use deterministic connection/arrival barriers and a bounded observation interval
+shorter than duplicate-cache retention rather than relying only on sleeps. Fresh
+nodes or cleared caches isolate repeated runs. This contract is not an executed
+integration test in this schema-only repository; external node tests are required
+before claiming end-to-end rollout or cross-language implementation conformance.
+
+### Delivery and validation semantics
+
+Content IDs provide GossipSub duplicate suppression **only within its cache
+retention window**, not exactly-once application processing or guaranteed delivery.
+They do not authenticate a payload. Existing signature validation, application event
+deduplication, and retry/acknowledgement policies remain separate and unchanged.
+The fallback publisher MUST continue retrying according to its delivery policy:
+a matching message ID is not acknowledgement of primary delivery or processing.
+Serialize and sign once, retain those bytes for retries, and forward them unchanged.
+No envelope schema, signing, Kafka, or primary/fallback routing changes are required.
 
 ## Encryption
 

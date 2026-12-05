@@ -250,7 +250,6 @@ fn the_envelope_is_signed_over_the_exact_message_and_dated_at_the_capture() {
     // The capture was 2 s before "now" on the monotonic clock.
     let metadata = message.metadata().unwrap();
     assert_eq!(metadata.timestamp, 1_700_000_100_000 - 2_000);
-    assert_eq!(metadata.node_id, 0);
 }
 
 #[test]
