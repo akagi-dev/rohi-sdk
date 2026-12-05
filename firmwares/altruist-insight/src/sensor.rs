@@ -40,7 +40,7 @@ impl Service for Scd41Service<'_> {
 }
 
 impl Status for Scd41Service<'_> {
-    const VERSION: u16 = 1;
+    const VERSION: u16 = 2;
     const ESSENTIAL: bool = false;
     const STATUS_SCHEMA: &'static [FieldDescriptor] =
         &[FieldDescriptor::new(1, "model", ValueKind::String)];
@@ -60,7 +60,7 @@ impl Service for Bme680Service<'_> {
 }
 
 impl Status for Bme680Service<'_> {
-    const VERSION: u16 = 1;
+    const VERSION: u16 = 2;
     const ESSENTIAL: bool = false;
     const STATUS_SCHEMA: &'static [FieldDescriptor] =
         &[FieldDescriptor::new(1, "model", ValueKind::String)];
@@ -95,7 +95,7 @@ mod tests {
     fn assert_model_only<S: Status>(service: &S, name: &str, model: &str) {
         assert_eq!(S::ID, service_id(name));
         assert_eq!(S::NAME, name);
-        assert_eq!(S::VERSION, 1);
+        assert_eq!(S::VERSION, 2);
         assert!(!S::ESSENTIAL);
         assert_eq!(
             S::STATUS_SCHEMA,
