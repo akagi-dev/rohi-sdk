@@ -15,7 +15,7 @@ on demand.
                       common controller
                               │
               ┌───────────────┴───────────────┐
-      rohi-control-ble                 rohi-control-tcp
+      rohi-control-ble                 rohi-control-ws
         ┌─────┴──────┐                        │
      ESP BLE     BlueZ BLE               rohi-net-std
         │            │                   host TCP
@@ -34,35 +34,35 @@ control dispatcher, identity, time and the telemetry profiles, the connectivity 
 | Wi-Fi radio | a model of access points behind the same Wi-Fi manager (`rohi-sim`) |
 | `embassy-net` IP stack | the IP stack of your computer (DNS, TCP, UDP), including `localhost` (`rohi-net-std`) |
 | BLE peripheral (TrouBLE) | optional BlueZ peripheral on Linux (`std-ble`, see [Linux BLE](linux-ble.md)) |
-| control over BLE | control over BLE and/or TCP (`std-tcp`, `rohi-control-tcp`); the protocol is the same |
+| control over BLE and WebSocket | control over BLE and/or WebSocket (`std-ws`, `rohi-control-ws`); the protocol is the same |
 
 ## Cargo features
 
 | Feature | Purpose |
 |---------|---------|
 | `std` | build and run on a host OS; the binary `altruist-urban`; the development-management interface |
-| `std-tcp` | control over TCP; requires `std` (implied) |
+| `std-ws` | control over WebSocket; requires `std` (implied) |
 | `std-ble` | control over a BlueZ BLE peripheral; requires `std` (implied), Linux only |
 | `sensor-simulator` | simulated BMx280, SCD4x, SDS011 and noise sensors and scenarios; requires `std` (implied) |
 | `esp32c3`, `esp32c6` | the hardware targets; **cannot** be combined with `std` |
 
-`std-tcp`, `std-ble` and `sensor-simulator` are independent: any subset builds. Combinations of the platforms are
+`std-ws`, `std-ble` and `sensor-simulator` are independent: any subset builds. Combinations of the platforms are
 rejected when the crate is built, and `std-ble` is rejected outside Linux. Without `sensor-simulator` no sensor is
 fabricated: the `sensors` service reports every sensor as not detected. Without `std-ble` the BLE peripheral is
-`disabled` and says nothing to the `wireless` health; it never pretends to advertise over TCP.
+`disabled` and says nothing to the `wireless` health; it never pretends to advertise over WebSocket.
 
 ## Run it
 
 ```bash
-# Desktop development: control over TCP, simulated sensors
-cargo run -p altruist-urban --bin altruist-urban --features std,std-tcp,sensor-simulator
+# Desktop development: control over WebSocket, simulated sensors
+cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator
 
 # Mobile development on Linux: control over BLE
 cargo run -p altruist-urban --bin altruist-urban --features std,std-ble,sensor-simulator
 ```
 
-No ESP toolchain and no flashing tools are needed. TCP and BLE can be used together
-(`--features std,std-tcp,std-ble,sensor-simulator`). The process prints a `READY` line with the interfaces that run once
+No ESP toolchain and no flashing tools are needed. WebSocket and BLE can be used together
+(`--features std,std-ws,std-ble,sensor-simulator`). The process prints a `READY` line with the interfaces that run once
 it is up:
 
 ```text
@@ -78,7 +78,8 @@ with a panic.
 | `--name` | device name used in logs |
 | `--bind ADDRESS` | address of the control and management listeners (default `127.0.0.1`) |
 | `--unsafe-allow-remote` | allow a non-loopback `--bind`, see [Security](#security) |
-| `--control-port` | port of the TCP control transport (`std-tcp`; default 9300, `0` picks a free port) |
+| `--control-port` | port of the WebSocket control transport (`std-ws`; default 9300, `0` picks a free port) |
+| `--ws-origin ORIGIN` | allow an exact browser Origin; repeat for several origins (default: deny browser origins, allow CLI without Origin) |
 | `--manage-port` | port of the management interface (default: control port + 1) |
 | `--ble-adapter` | the Bluetooth adapter, for example `hci0` (`std-ble`; default: the default adapter of BlueZ) |
 | `--storage FILE` | configuration flash image (default `.altruist-urban/device.flash`); the persistent log is kept next to it in `device.log.flash` |
@@ -86,6 +87,8 @@ with a panic.
 | `--scenario FILE` | scenario file, see below |
 | `--seed N` | seed of every random sequence of the simulation |
 | `--log-level` | `error`, `warn`, `info`, `debug`, `trace` (`RUST_LOG` overrides it) |
+
+`ROHI_WS_ORIGINS` supplies a comma-separated browser Origin allowlist; `--ws-origin` entries override it.
 
 ## What it validates, and what it does not
 
@@ -97,55 +100,43 @@ behaviour of I²C and UART, DMA, the ESP memory layout, power consumption or rad
 hardware-validation concerns, see [Hardware testing](../validation/hardware-testing.md). In the
 [support matrix](../support/overview.md) this is software integration testing, not hardware validation.
 
-## Control over TCP and the `rohi` tool
+## Control over WebSocket and the `rohi` tool
 
 The normal `rohi` commands work unchanged; only the target differs:
 
 ```bash
-rohi --device tcp://127.0.0.1:9300 status
-rohi --device tcp://127.0.0.1:9300 status sensors
-rohi --device tcp://127.0.0.1:9300 action wireless wifi_scan
-echo 'a long password' | rohi --device tcp://127.0.0.1:9300 config wireless wifi_ssid=ROHI-LAB wifi_password=-
-rohi --device tcp://127.0.0.1:9300 status wireless
+rohi --device ws://127.0.0.1:9300/ status
+rohi --device ws://127.0.0.1:9300/ status sensors
+rohi --device ws://127.0.0.1:9300/ action wireless wifi_scan
+echo 'a long password' | rohi --device ws://127.0.0.1:9300/ config wireless wifi_ssid=ROHI-LAB wifi_password=-
+rohi --device ws://127.0.0.1:9300/ status wireless
 ```
 
 `rohi system reboot` restarts the process in place and keeps its ports; `rohi system factory_reset` formats its flash
-and does not restart (run `rohi system reboot` afterwards if a restart is required). TCP is an
-independent transport of the same protobuf messages, with its own framing and no BLE concepts (no fragmentation, no
-connection state faked from BLE). A plaintext connection starts with the five-byte preamble `ROHP` + version 1 (a
-connection that starts with `ROHI` is the PSK handshake instead, see the security section); then each message is a record:
-
-```text
-+--------------------+------------------------------+
-| length: u32 LE     | length bytes of Protobuf     |
-+--------------------+------------------------------+
-```
-
-A client sends `Request` records and gets one `Response` record for each, in order. The length is checked against the
-limits of the protocol (768 bytes for a request, 2048 for a response) before any payload is read; a length of 0 or above
-the limit is answered once with an `InvalidArgument` error and the connection is closed, because the stream cannot be
-resynchronized. A record that is not valid Protobuf is answered with `InvalidArgument` and the connection stays open. One
-client is served at a time; another connection waits until the first closes. The contract and its tests are in the
-rustdoc of [`rohi-control-tcp`](https://docs.rs/rohi-control-tcp).
+and does not restart (run `rohi system reboot` afterwards if a restart is required). WebSocket is an independent
+transport of the same Protobuf messages, with no BLE fragmentation. The client library exposes `WsLink`;
+raw TCP clients and the old four-byte-length framing are no longer supported.
+See [Control protocol](../build/control-protocol.md#access-control) for the binary-message workflow and the
+[`rohi-control-ws` rustdoc](https://docs.rs/rohi-control-ws) for the authoritative transport contract.
 
 ## Security
 
 The management interface is a **development transport** with no encryption and no authentication. The control endpoint is
 protected by its access mode (see [Access control](../build/control-protocol.md#access-control)):
 
-- the TCP endpoint is **protected** by default (`control.tcp_access_mode`): a plaintext client may read, and a client that
+- the WebSocket endpoint is **protected** by default (`control.ws_access_mode`): a plaintext client may read, and a client that
   completes a handshake with the 32-byte pre-shared key may do everything, with every request and response authenticated
   and encrypted. `rohi --psk-file FILE` does it automatically. `open` allows everything without the key and `private`
   serves only the authenticated, never falling back to plaintext;
 - without a key a `protected` endpoint only reads and a `private` one serves nobody; the listener still runs and reports
-  `tcp_state=running`. Give the process the key with
+  `ws_state=running`. Give the process the key with
   `--control-psk-file FILE` (64 hex characters or 32 raw bytes, for that run; it replaces the stored key and is never stored or
-  logged) or let the device generate it: `rohi action control tcp_generate_psk` (every call makes a
-  new key, a client never chooses one; the generic action output prints the key, see [Access and the TCP
+  logged) or let the device generate it: `rohi action control ws_generate_psk` (every call makes a
+  new key, a client never chooses one; the generic action output prints the key, see [Access and the WebSocket
   key](../use/desktop/access.md)).
   `--control-mode open|protected|private` sets the mode for one run; `--control-open` is `--control-mode open`: unauthenticated,
   for loopback development only, and even then the key itself is never accepted over plaintext;
-- the stored `control` section (`tcp_access_mode`, `tcp_bind_address`, `tcp_port`) is read at start, on top of the defaults (an
+- the stored `control` section (`ws_access_mode`, `ws_bind_address`, `ws_port`) is read at start, on top of the defaults (an
   empty storage is the defaults, there is no `enabled` flag); `--bind` and `--control-port` override the stored address
   and port for that run. A change applies as a whole at the next start. If the stored or default port is taken the endpoint
   is `failed` in its status and the rest of the device starts; a port given on the command line that is taken is a startup error;
@@ -153,10 +144,13 @@ protected by its access mode (see [Access control](../build/control-protocol.md#
   unless `--unsafe-allow-remote` is given: with the endpoint protected a remote client still needs the key to change anything; with it open
   (`--control-open`) anyone who can reach the port can read and control the device;
 - BLE (BlueZ) is open: no pairing and no link encryption, and the link is never reported as encrypted or authenticated.
-  Anyone in radio range can do everything, including `tcp_generate_psk` and `system factory_reset`; protecting TCP does not
+  Anyone in radio range can do everything, including `ws_generate_psk` and `system factory_reset`; protecting WebSocket does not
   secure the device while BLE control runs.
 
-A signature gives no confidentiality; none of this is production-secure.
+Browser connections additionally need an exact `--ws-origin` allowlist entry; the CLI has no Origin and remains allowed.
+This is not authentication. See [Browser access](../build/control-protocol.md#browser-access) for mixed-content/WSS
+deployment and the requirement for an audited compatible XChaCha20-Poly1305 implementation in a browser.
+There is no native TLS and no forward secrecy; open BLE remains insecure.
 
 ## Storage
 
@@ -248,16 +242,16 @@ Instances are separate processes with no shared state. Two instances must not us
 ## Integration tests
 
 ```bash
-cargo test -p altruist-urban --features std,std-tcp,sensor-simulator    # unit and end-to-end tests
-cargo test -p altruist-urban --features std,std-tcp --test std_plain    # without simulated sensors
-cargo test -p altruist-urban --features std,std-tcp,std-ble --test std_ble
+cargo test -p altruist-urban --features std,std-ws,sensor-simulator    # unit and end-to-end tests
+cargo test -p altruist-urban --features std,std-ws --test std_plain    # without simulated sensors
+cargo test -p altruist-urban --features std,std-ws,std-ble --test std_ble
 cargo test -p rohi-net-std --features ble                                # BLE bridge, no adapter needed
 ```
 
 The end-to-end tests start the process on free ports with its own storage, wait for the `READY` line (no sleeps), talk to
 it with the real `rohi` client library and stop it. They cover startup, sensors and freshness, sensor failure and recovery,
 configuration persistence, recovery from an interrupted write, the Wi-Fi manager (connect, back off, recover), an
-abandoned request, TCP framing errors, reconnection, readiness and the refusal of a remote bind. The harness is in
+abandoned request, WebSocket framing errors, reconnection, readiness and the refusal of a remote bind. The harness is in
 `firmwares/altruist-urban/tests/common`. None of them needs an ESP board or a Bluetooth adapter.
 
 ## Local edge end-to-end

@@ -23,12 +23,13 @@ use std::path::PathBuf;
 
 use micropb_gen::{Config, Generator};
 
-/// Vendored schema at the revision in `UPSTREAM_REV`; see the crate docs for the deliberate difference.
+/// Vendored upstream schema at the revision in `UPSTREAM_REV`, and the SDK-owned schema of the encrypted section (`proto-sdk`).
 const PROTO_ROOT: &str = "proto";
+const SDK_PROTO_ROOT: &str = "proto-sdk";
 const PROTOS: &[&str] = &[
     "proto/core/v1/message.proto",
-    "proto/crypto/v1/encrypted.proto",
     "proto/crypto/v1/envelope.proto",
+    "proto-sdk/crypto/v1/encrypted.proto",
     "proto/device/v1/insight.proto",
     "proto/device/v1/urban.proto",
     "proto/sensor/v1/measurement.proto",
@@ -86,12 +87,12 @@ const LIMITS: &[(&str, usize, &str)] = &[
     ),
     (
         "MAX_MESSAGE_LEN",
-        352,
+        341,
         "Maximum size of an encoded `core.v1.Message`, in bytes: the full public section and one private section.",
     ),
     (
         "MAX_ENVELOPE_LEN",
-        473,
+        462,
         "Maximum size of an encoded `crypto.v1.SignedEnvelope` this SDK produces, in bytes.",
     ),
 ];
@@ -106,6 +107,7 @@ fn limit(name: &str) -> u32 {
 
 fn main() {
     println!("cargo:rerun-if-changed={PROTO_ROOT}");
+    println!("cargo:rerun-if-changed={SDK_PROTO_ROOT}");
     println!("cargo:rerun-if-changed=UPSTREAM_REV");
     println!("cargo:rerun-if-changed=build.rs");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
@@ -119,6 +121,7 @@ fn main() {
     let mut generator = Generator::with_warning_callback(|_| {});
     generator.use_container_heapless();
     generator.add_protoc_arg(format!("-I{PROTO_ROOT}"));
+    generator.add_protoc_arg(format!("-I{SDK_PROTO_ROOT}"));
 
     let sensors = limit("MAX_SENSORS_PER_MESSAGE");
     let repeated = [

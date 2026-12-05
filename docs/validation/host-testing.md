@@ -19,10 +19,26 @@ long-running stability tests          ← Hardware testing
 |-------|---------|----------------|-----------------|
 | Host unit tests | `cargo test` | codecs, state machines, bounds, error mapping, golden encodings | no |
 | Host service / integration | `cargo test` | owner + handle + mock backend: reconnect logic, reconciliation, dispatcher, framing, `rohi` client end to end against the real dispatcher, cancellation | no |
-| `std` platform end to end | `cargo test -p altruist-urban --features std,std-tcp,sensor-simulator` | the composed application on the host (sensors, storage, Wi-Fi, TCP control, restarts) driven through the real `rohi` client; see [Run Altruist Urban on std](../guides/altruist-urban-std.md). The BLE peripheral is tested without an adapter; a real adapter and phone are a manual [smoke test](../guides/linux-ble.md), not hardware validation | no |
+| `std` platform end to end | `cargo test -p altruist-urban --features std,std-ws,sensor-simulator` | the composed application on the host (sensors, storage, Wi-Fi, WebSocket control, restarts) driven through the real `rohi` client; see [Run Altruist Urban on std](../guides/altruist-urban-std.md). The BLE peripheral is tested without an adapter; a real adapter and phone are a manual [smoke test](../guides/linux-ble.md), not hardware validation | no |
 | ESP compile checks | `cargo check-esp32c3`, `cargo check-esp32c6`, `cargo build-esp32c3/6`, ESP `clippy` | the platform crates and firmware type-check and link for both chips | no |
 | Hardware functional validation | flash + examples/firmware | radios, flash, buses, pins, heap high-water mark | **yes** ([Hardware testing](hardware-testing.md)) |
 | Long-running stability | 24–72 h soak | leaks, deadlocks, recovery under churn | **yes** |
+
+## WebSocket browser smoke test (#86)
+
+**Host-only verification (2026-12-01):** native Chromium connected to the `std` listener from the explicitly allowed
+`http://127.0.0.1:19302` origin. Ten connect/read/close cycles, using a binary `ROHP` + version 1 message followed by a
+raw Protobuf `GetInfo` request, returned the expected protocol version 2 responses with request IDs 1–10 (68 bytes each).
+The same HTTP page reached as `http://localhost:19302` supplied a distinct Origin and was correctly denied.
+
+In a separate private-mode run with a synthetic fixed test key, Chromium's native WebSocket and WebCrypto SHA-256/HKDF
+independently verified the `ServerHello` proof using the original `rohi-control-tcp v1 ...` domains, derived
+`ClientFinish`, and the host logged `Client authenticated`. This verifies the browser's PSK handshake, **not an
+encrypted browser request/response**: no XChaCha20-Poly1305 record was tested, and WebCrypto does not supply that cipher.
+
+These runs verify native browser plaintext interoperability, exact Origin rejection and handshake authentication on the host.
+Encrypted browser records, HTTPS/WSS deployment and ESP hardware remain **unverified**. The eight
+[hardware scenarios](hardware-testing.md#websocket-control-over-wi-fi-86) remain unverified.
 
 ## What should be testable without hardware
 

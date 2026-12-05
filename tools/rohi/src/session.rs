@@ -40,8 +40,7 @@ pub enum Framing {
     /// [`rohi_control_ble::frame`]: the BLE link.
     #[default]
     Chunks,
-    /// Whole messages: the link keeps message boundaries itself, as the TCP
-    /// records of [`rohi_control_tcp::frame`] do.
+    /// Whole messages: the link keeps message boundaries itself, as WebSocket does.
     Messages,
 }
 
@@ -49,8 +48,8 @@ pub enum Framing {
 /// [`ClientTransport::max_payload`] bytes, or whole messages, in both
 /// directions.
 ///
-/// Implemented over BLE by [`BleLink`](crate::BleLink) (chunks) and over TCP by
-/// [`TcpLink`](crate::TcpLink) (messages); tests implement it in memory.
+/// Implemented over BLE by [`BleLink`](crate::BleLink) (chunks) and over WebSocket by
+/// [`WsLink`](crate::WsLink) (messages); tests implement it in memory.
 #[allow(async_fn_in_trait)]
 pub trait ClientTransport {
     /// Largest chunk the link carries; for [`Framing::Messages`] the largest
@@ -72,7 +71,7 @@ pub trait ClientTransport {
 /// One connection to a device: frames requests, matches responses.
 ///
 /// One request at a time, as the device allows only one in flight. The security of the link
-/// (the encrypted records of an authenticated TCP connection, the pairing of BLE) belongs to the
+/// (the encrypted records of an authenticated WebSocket connection, the pairing of BLE) belongs to the
 /// transport: a session only carries requests.
 pub struct Session<T> {
     transport: T,

@@ -1,5 +1,10 @@
 # Compact firmware report (#73)
 
+This is a historical measurement report for #73 and its follow-ups, not a description of the current control transport.
+Issue #86 replaces raw TCP control with WebSocket on host and Urban ESP; use [Control protocol](../build/control-protocol.md)
+and [Resource budget](resource-budget.md) for the current transport and measurements. The TCP terminology below names
+the implementation that was measured at the time.
+
 Before and after of the change that made the Altruist Urban firmware smaller at compile time: optional LZ4 log compression
 and a 128 KiB log on the ESP32-C3, compile-time route and telemetry capacities, a signed packet built in one buffer, and
 transport-owned TCP security without signed control requests.
@@ -127,6 +132,8 @@ recovery, for both codecs. **Not measured:** the time of a format or of a downlo
 The bounds follow the *compiled capabilities*, not the schema alone: the schema permits a list of eight GPS entries (510 B as a
 message), the encoder never writes more than one entry per supported measurement. A section that would exceed them fails with `TooLarge`;
 nothing is truncated.
+
+After the upstream schema dropped `Meta.node_id` (connectivity-protocol #33, revision `b9974a3`), the limits above are 341 B (`MAX_MESSAGE_LEN`) and 462 B (`MAX_ENVELOPE_LEN`); the measurements in this report predate that change.
 
 **One buffer instead of five.** `RobonomicsFormat::seal` used to hold the sensors, the plaintext (128 B), the ciphertext (144 B), an
 `Encrypted` value, an encoded `Message` (780 B), a separate Ed25519 preimage (828 B) and a `SignedEnvelope` (944 B) at the same time. Now the

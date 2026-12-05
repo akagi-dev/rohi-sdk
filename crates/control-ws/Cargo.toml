@@ -1,5 +1,5 @@
 [package]
-name = "rohi-control-tcp"
+name = "rohi-control-ws"
 version.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ edition.workspace = true
 homepage.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Robonomics Open Hardware control protocol over TCP: a pre-shared-key handshake, authenticated encrypted records and the serving loop"
+description = "Allocation-free WebSocket transport for the Robonomics Open Hardware control protocol"
 
 [badges]
 maintenance = { status = "actively-developed" }
@@ -21,6 +21,8 @@ sha2.workspace = true
 hkdf.workspace = true
 chacha20poly1305.workspace = true
 zeroize.workspace = true
+sha1.workspace = true
+base64.workspace = true
 
 [dev-dependencies]
 embassy-futures.workspace = true

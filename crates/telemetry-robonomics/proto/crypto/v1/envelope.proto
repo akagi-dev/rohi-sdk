@@ -11,7 +11,7 @@ message SignedEnvelope {
   // Random nonce to prevent replay attacks (16-32 bytes recommended).
   // Should be unique for each request (e.g., random bytes or UUID bytes).
   bytes nonce = 2;
-  
+
   // The actual telemetry as raw protobuf bytes.
   // Connectivity layer can pass this through without decoding.
   bytes message = 3;

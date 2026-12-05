@@ -15,7 +15,7 @@ today and those of a firmware that did not exist when the client was built.
 ```text
  firmware A ─┐                          ┌─ rohi desktop (implemented)
  firmware B ─┼─ control protocol ───────┼─ mobile app    (planned)
- your firmware ┘   over BLE today       └─ your own client
+ your firmware ┘   over BLE or WS       └─ your own client
 ```
 
 ## What this gives you
@@ -32,7 +32,7 @@ today and those of a firmware that did not exist when the client was built.
 |-------|-------|
 | Control protocol v1 (protobuf), schema-driven config, status, actions | implemented; still under development, keep client and firmware on the same revision |
 | BLE as the control transport | implemented |
-| TCP as a control transport | implemented for the [`std` Altruist Urban](../guides/altruist-urban-std.md) (`tcp://127.0.0.1:9300`, independent of BLE); no TCP transport on hardware |
+| WebSocket as a control transport | implemented for Urban ESP32-C3/C6 and the [`std` Altruist Urban](../guides/altruist-urban-std.md) (`ws://127.0.0.1:9300/`, independent of BLE); hardware operation not verified; see [Access](../use/desktop/access.md) |
 | Other transports | planned |
 | `rohi` desktop client | implemented |
 | Shared mobile application | planned, not implemented: [Mobile application](../use/mobile.md) |

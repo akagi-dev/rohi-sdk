@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use common::*;
 use rohi::model::{ActionAccess, FieldValue, Value};
-use rohi::{Device, TcpLink};
+use rohi::{Device, WsLink};
 use rohi_sdk::config::{ConfigStore, SectionId};
 use rohi_sdk::sim::storage::FileFlash;
 use tempfile::TempDir;
@@ -33,7 +33,7 @@ use tempfile::TempDir;
 const WAIT: Duration = Duration::from_secs(20);
 
 /// Runs `system.factory_reset` and returns `restart_required`.
-async fn factory_reset(device: &mut Device<TcpLink>) -> bool {
+async fn factory_reset(device: &mut Device<WsLink>) -> bool {
     let record = device
         .invoke_inline("system", "factory_reset", &[])
         .await
@@ -45,7 +45,7 @@ async fn factory_reset(device: &mut Device<TcpLink>) -> bool {
     }
 }
 
-async fn provision_identity(device: &mut Device<TcpLink>) {
+async fn provision_identity(device: &mut Device<WsLink>) {
     let secret = FieldValue {
         field_id: 1,
         value: Value::Bytes(vec![7; 32]),
@@ -56,7 +56,7 @@ async fn provision_identity(device: &mut Device<TcpLink>) {
         .unwrap();
 }
 
-async fn provisioned(device: &mut Device<TcpLink>) -> bool {
+async fn provisioned(device: &mut Device<WsLink>) -> bool {
     matches!(
         fields(device, "identity").await.get("provisioned"),
         Some(Value::Bool(true))
@@ -64,7 +64,7 @@ async fn provisioned(device: &mut Device<TcpLink>) -> bool {
 }
 
 /// Every retained record of the archive, with the sequence of the archive.
-async fn log_text(device: &mut Device<TcpLink>) -> String {
+async fn log_text(device: &mut Device<WsLink>) -> String {
     archive_text(device).await
 }
 
@@ -230,8 +230,8 @@ async fn factory_reset_repairs_a_corrupted_configuration_storage() {
         )
         .await
         .unwrap();
-    let tcp = fields(&mut device, "control").await;
-    assert_eq!(tcp.get("tcp_state"), Some(&Value::Enum("running".into())));
+    let ws = fields(&mut device, "control").await;
+    assert_eq!(ws.get("ws_state"), Some(&Value::Enum("running".into())));
     drop(device);
     assert!(sim.stop().success());
 
@@ -282,7 +282,7 @@ async fn reboot_answers_first_and_restarts_the_process_in_place() {
     // The process restarts on the same ports and keeps its configuration:
     // reboot is not a factory reset.
     let mut device = eventually("the device to come back", WAIT, async || {
-        let link = TcpLink::connect(&sim.control.to_string(), Duration::from_secs(1))
+        let link = WsLink::connect(&sim.control.to_string(), Duration::from_secs(1))
             .await
             .ok()?;
         let mut device = Device::new(link);

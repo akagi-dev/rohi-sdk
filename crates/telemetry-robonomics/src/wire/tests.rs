@@ -140,7 +140,6 @@ fn the_largest_message_of_the_compiled_capabilities_is_exactly_the_limit() {
     urban.private.push(private).unwrap();
     let mut message = Message::default();
     message.set_metadata(Meta {
-        node_id: u64::MAX,
         timestamp: u64::MAX,
     });
     message.payload = Some(Message_::Payload::Urban(urban));
@@ -150,7 +149,6 @@ fn the_largest_message_of_the_compiled_capabilities_is_exactly_the_limit() {
 fn message() -> Message {
     let mut message = Message::default();
     message.set_metadata(Meta {
-        node_id: 7,
         timestamp: 1_700_000_000_123,
     });
     let mut urban = Urban::default();
@@ -175,8 +173,8 @@ fn message_golden_bytes_pin_the_field_numbers() {
     assert_eq!(
         &buf[..len],
         &[
-            // metadata (1): node_id (1) = 7, timestamp (2) = 1_700_000_000_123
-            0x0a, 0x09, 0x08, 0x07, 0x10, 0xfb, 0xd0, 0x95, 0xff, 0xbc, 0x31,
+            // metadata (1): timestamp (2) = 1_700_000_000_123
+            0x0a, 0x07, 0x10, 0xfb, 0xd0, 0x95, 0xff, 0xbc, 0x31,
             // urban (2): public (1): bme280 (2): temperature (1): centi_celsius (1) = 2347
             0x12, 0x09, 0x0a, 0x07, 0x12, 0x05, 0x0a, 0x03, 0x08, 0xd6, 0x24,
         ]

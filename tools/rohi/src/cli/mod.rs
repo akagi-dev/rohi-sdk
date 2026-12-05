@@ -53,7 +53,7 @@ pub use target::{Match, Target, resolve};
 pub use terminal::Io;
 
 use crate::format::Paint;
-use crate::{BleLink, ClientTransport, Device, TcpLink, format, scan, scan_until};
+use crate::{BleLink, ClientTransport, Device, WsLink, format, scan, scan_until};
 
 /// Everything a command needs besides the device: the terminal, the output
 /// format and what is known about the connection.
@@ -70,8 +70,8 @@ pub struct Ctx {
     pub watch_limit: Option<usize>,
     /// How often `logs --follow` asks for new records.
     pub follow_interval: Duration,
-    /// The pre-shared key of `--psk-file`, which the TCP endpoint wants for changes (and for any request in `private` mode).
-    pub tcp_key: Option<crate::TcpKey>,
+    /// The pre-shared key of `--psk-file`, which the WebSocket endpoint wants for changes (and for any request in `private` mode).
+    pub ws_key: Option<crate::WsKey>,
 }
 
 impl Ctx {
@@ -84,7 +84,7 @@ impl Ctx {
             uri: None,
             watch_limit: None,
             follow_interval: Duration::from_secs(1),
-            tcp_key: None,
+            ws_key: None,
         }
     }
 
@@ -228,21 +228,17 @@ async fn connect_ble(
     Ok(device)
 }
 
-/// Connects to a device that speaks the control protocol over TCP, such as
+/// Connects to a device that speaks the control protocol over WebSocket, such as
 /// the `std` Altruist Urban (`altruist-urban`).
-async fn connect_tcp(
-    cli: &Cli,
-    endpoint: &str,
-    ctx: &mut Ctx,
-) -> Result<Device<TcpLink>, CliError> {
-    ctx.uri = Some(format!("tcp://{endpoint}"));
+async fn connect_ws(cli: &Cli, endpoint: &str, ctx: &mut Ctx) -> Result<Device<WsLink>, CliError> {
+    ctx.uri = Some(endpoint.to_owned());
     let wait = Duration::from_secs(cli.scan_timeout);
     // With a key the handshake comes first and every request is authenticated and encrypted.
     // Without one the records are plaintext: reads on a protected endpoint, everything on an open
     // one, nothing on a private one.
-    let link = match &ctx.tcp_key {
-        Some(key) => TcpLink::connect_secure(endpoint, wait, key).await?,
-        None => TcpLink::connect(endpoint, wait).await?,
+    let link = match &ctx.ws_key {
+        Some(key) => WsLink::connect_secure(endpoint, wait, key).await?,
+        None => WsLink::connect(endpoint, wait).await?,
     };
     let mut device = Device::new(link);
     device.set_timeout(Duration::from_secs(cli.timeout));
@@ -259,7 +255,7 @@ pub async fn run(cli: Cli, ctx: &mut Ctx) -> Result<(), CliError> {
         return ctx.io.result(&help);
     }
     if let Some(path) = &cli.psk_file {
-        ctx.tcp_key = Some(crate::TcpKey::load(path)?);
+        ctx.ws_key = Some(crate::WsKey::load(path)?);
     }
 
     match Target::parse(cli.device.as_deref())? {
@@ -271,8 +267,8 @@ pub async fn run(cli: Cli, ctx: &mut Ctx) -> Result<(), CliError> {
             let closed = device.into_transport().disconnect().await;
             result.and(closed.map_err(CliError::from))
         }
-        Target::Tcp(endpoint) => {
-            let mut device = interruptible(connect_tcp(&cli, &endpoint, ctx)).await?;
+        Target::Ws(endpoint) => {
+            let mut device = interruptible(connect_ws(&cli, &endpoint, ctx)).await?;
             let result = interruptible(execute(&mut device, cli.command, ctx)).await;
             let closed = device.into_transport().disconnect().await;
             result.and(closed.map_err(CliError::from))

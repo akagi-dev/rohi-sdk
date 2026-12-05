@@ -40,7 +40,7 @@ async fn without_the_simulator_no_sensor_is_reported_as_working() {
     );
 
     // Without a BLE peripheral and with Wi-Fi not configured the wireless
-    // service has nothing to report; it does not pretend to advertise over TCP.
+    // service has nothing to report; it does not pretend to advertise over WebSocket.
     let (health, _) = summary(&mut device, "wireless").await;
     assert_eq!(health, ServiceHealth::Unknown);
 

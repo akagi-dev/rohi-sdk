@@ -60,7 +60,7 @@
 //! };
 //!
 //! // Reads are open on every link.
-//! let reply = ask(Call::GetInfo(pb::GetInfoRequest {}), &LinkSecurity::new(Transport::Tcp));
+//! let reply = ask(Call::GetInfo(pb::GetInfoRequest {}), &LinkSecurity::new(Transport::Ws));
 //! assert_eq!(reply.request_id, 7);
 //! let Some(Reply::GetInfo(info)) = reply.response else { panic!() };
 //! assert_eq!(info.firmware.as_str(), "demo");
@@ -69,11 +69,11 @@
 //! // A reset of a config section is a mutation: it needs an encrypted link,
 //! // and this device has no such section anyway.
 //! let reset = || Call::ResetConfigSection(pb::ResetConfigSectionRequest::default());
-//! let denied = ask(reset(), &LinkSecurity::new(Transport::Tcp));
+//! let denied = ask(reset(), &LinkSecurity::new(Transport::Ws));
 //! let Some(Reply::Error(error)) = denied.response else { panic!() };
 //! assert_eq!(error.code, pb::ErrorCode::PermissionDenied);
 //!
-//! let encrypted = LinkSecurity { encrypted: true, ..LinkSecurity::new(Transport::Tcp) };
+//! let encrypted = LinkSecurity { encrypted: true, ..LinkSecurity::new(Transport::Ws) };
 //! let unknown = ask(reset(), &encrypted);
 //! let Some(Reply::Error(error)) = unknown.response else { panic!() };
 //! assert_eq!(error.code, pb::ErrorCode::NotFound);
@@ -88,7 +88,7 @@
 //! | [`Device`] | a [`ControlBackend`] built from its parts (the usual way to make one) |
 //! | [`AuthorizationPolicy`] | maps a [`Privilege`] and the [`LinkSecurity`] of the transport to allow/deny |
 //! | [`ControlHub`] | the bounded mailbox between the transport frontends and the one worker that owns the [`Controller`] |
-//! | [`ControlAccess`], [`AccessPolicy`] | the access mode of each transport, whether a TCP pre-shared key is provisioned and the endpoint counters; the policy that enforces them |
+//! | [`ControlAccess`], [`AccessPolicy`] | the access mode of each transport, whether a WS pre-shared key is provisioned and the endpoint counters; the policy that enforces them |
 //!
 //! ## Operations and privileges
 //!
@@ -102,9 +102,9 @@
 //! | `InvokeAction` | `ActionRegistry` | the [`ActionAccess`](rohi_service::ActionAccess) the action declares: `Read`, `Mutate` or `Provision`; secret arguments are a separate property (they are only wiped). The answer has one case per [`ResultFormat`](rohi_service::ResultFormat): a `Feed` (`logging.tail`) answers with one bounded page and registers nothing; a `Stream`, or a `Records` result longer than one page, is registered for the session |
 //! | `ReadStream`, `CloseStream`, `ReadResultPage`, `CloseResultPage` | `ActionRegistry` | that of the action that created the stream or the snapshot |
 //!
-//! [`AccessPolicy`] is the policy of a device: it reads the [`TransportAccessMode`] of the TCP
+//! [`AccessPolicy`] is the policy of a device: it reads the [`TransportAccessMode`] of the WS
 //! endpoint: `Open` allows every request, `Protected` allows reads and wants a connection that
-//! completed the authenticated and encrypted handshake of `rohi-control-tcp` for the rest, and
+//! completed the authenticated and encrypted handshake of `rohi-control-ws` for the rest, and
 //! `Private` wants it for every request. That handshake is a property the *transport* reports in [`LinkSecurity`], which no
 //! request field can change. BLE has no mode: in the current build it is open (no pairing, no link
 //! encryption, and never reported as encrypted or authenticated), so every BLE request is allowed.

@@ -141,8 +141,7 @@ impl<K: DeviceKey> KeyAgreement for Agreement<'_, K> {
 ///
 /// The message timestamp is the UTC time of the capture boundary, computed
 /// from the UTC clock and the monotonic clock; without UTC the packet is
-/// refused. `Meta.node_id` stays zero: the device is identified by the
-/// envelope's `sensor_id`.
+/// refused. The device is identified by the envelope's `sensor_id`.
 pub struct RobonomicsFormat<'a, K, E, U, C> {
     key: &'a K,
     entropy: E,
@@ -220,10 +219,7 @@ impl<K: DeviceKey, E: Entropy, U: UtcClock, C: Clock> PacketFormat
         }
 
         let mut message = Message::default();
-        message.set_metadata(Meta {
-            node_id: 0,
-            timestamp,
-        });
+        message.set_metadata(Meta { timestamp });
         message.payload = Some(Message_::Payload::Urban(urban));
 
         let mut nonce = [0u8; NONCE_LEN];

@@ -17,7 +17,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 //! End-to-end tests: a real simulator process driven through the real `rohi`
-//! client over the TCP control transport and the management interface.
+//! client over the WebSocket control transport and the management interface.
 //!
 //! Every test runs its own simulator on free ports with its own storage, and
 //! waits for the READY line and for observable state, never for a fixed time.
@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use common::*;
 use rohi::model::{ActionAccess, ActionOutcome, ErrorCode, ServiceHealth, Value};
-use rohi::{Device, Error, TcpLink};
+use rohi::{Device, Error, WsLink};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -463,7 +463,7 @@ async fn the_wifi_actions_scan_disconnect_and_reconnect() {
         )
         .await
         .unwrap();
-    let state = async |device: &mut Device<TcpLink>, expected: &str| {
+    let state = async |device: &mut Device<WsLink>, expected: &str| {
         fields(device, "wireless").await.get("wifi_state")
             == Some(&Value::Enum(expected.to_owned()))
     };
@@ -497,7 +497,7 @@ async fn the_wifi_actions_scan_disconnect_and_reconnect() {
 /// A link that delivers every request and never reads its answer, like a
 /// client that goes away or gives up: the cancelled call of the device side.
 struct Abandoning {
-    link: rohi::TcpLink,
+    link: rohi::WsLink,
 }
 
 impl rohi::ClientTransport for Abandoning {
@@ -523,7 +523,7 @@ async fn an_abandoned_request_leaves_the_services_usable() {
     let sim = Sim::start(&Launch::new());
 
     // The client sends a configuration change and disappears before the answer.
-    let link = rohi::TcpLink::connect(&sim.control.to_string(), Duration::from_secs(10))
+    let link = rohi::WsLink::connect(&sim.control.to_string(), Duration::from_secs(10))
         .await
         .unwrap();
     let mut abandoning = rohi::Device::new(Abandoning { link });
@@ -600,18 +600,6 @@ fn bad_arguments_are_a_usage_error() {
     assert_eq!(output.status.code(), Some(2));
 }
 
-/// Reads one response record from a raw connection.
-fn read_record(stream: &mut std::net::TcpStream) -> Option<rohi_control_proto::control::Response> {
-    use std::io::Read as _;
-
-    let mut header = [0u8; 4];
-    stream.read_exact(&mut header).ok()?;
-    let len = rohi_control_tcp::frame::decode_header(header, 2048).ok()?;
-    let mut payload = vec![0u8; len];
-    stream.read_exact(&mut payload).ok()?;
-    rohi_control_proto::decode(&payload).ok()
-}
-
 fn is_invalid_argument(response: &rohi_control_proto::control::Response) -> bool {
     use rohi_control_proto::control::{ErrorCode, Response_::Response as Reply};
 
@@ -619,51 +607,22 @@ fn is_invalid_argument(response: &rohi_control_proto::control::Response) -> bool
 }
 
 #[test]
-fn the_tcp_framing_rejects_oversized_and_malformed_records() {
-    use std::io::{Read as _, Write as _};
-
+fn the_ws_framing_rejects_oversized_and_malformed_records() {
     let sim = Sim::start(&Launch::new());
 
-    // A header above the request limit is answered once and the connection ends.
-    let mut stream = std::net::TcpStream::connect(sim.control).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    stream
-        .write_all(&rohi_control_tcp::frame::plain_preamble())
-        .unwrap();
-    stream
-        .write_all(&rohi_control_tcp::frame::encode_header(1 << 20))
-        .unwrap();
-    assert!(is_invalid_argument(&read_record(&mut stream).unwrap()));
-    let mut rest = Vec::new();
-    assert_eq!(stream.read_to_end(&mut rest).unwrap_or(0), 0);
+    // The oversized message is rejected before its advertised payload is read.
+    let mut stream = common::RawWs::connect(sim.control, None).unwrap();
+    stream.send(&rohi_control_ws::frame::plain_preamble());
+    stream.header(1 << 20);
+    assert!(stream.receive().is_none());
+    drop(stream);
 
-    // An empty record is rejected the same way.
-    let mut stream = std::net::TcpStream::connect(sim.control).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    stream
-        .write_all(&rohi_control_tcp::frame::plain_preamble())
-        .unwrap();
-    stream.write_all(&0u32.to_le_bytes()).unwrap();
-    assert!(is_invalid_argument(&read_record(&mut stream).unwrap()));
-
-    // A record that is not a request is answered and the connection stays usable.
-    let mut stream = std::net::TcpStream::connect(sim.control).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    stream
-        .write_all(&rohi_control_tcp::frame::plain_preamble())
-        .unwrap();
-    let junk = [0xffu8; 9];
-    stream
-        .write_all(&rohi_control_tcp::frame::encode_header(junk.len() as u32))
-        .unwrap();
-    stream.write_all(&junk).unwrap();
-    assert!(is_invalid_argument(&read_record(&mut stream).unwrap()));
+    // A binary message that is not a Protobuf request produces a protocol error.
+    let mut stream = common::RawWs::connect(sim.control, None).unwrap();
+    stream.send(&rohi_control_ws::frame::plain_preamble());
+    stream.send(&[0xffu8; 9]);
+    let response = rohi_control_proto::decode(&stream.receive().unwrap()).unwrap();
+    assert!(is_invalid_argument(&response));
     drop(stream);
 
     // The device keeps serving real clients after all of it.
@@ -675,6 +634,24 @@ fn the_tcp_framing_rejects_oversized_and_malformed_records() {
         let mut device = sim.device().await;
         assert!(device.info().await.is_ok());
     });
+    sim.stop();
+}
+
+#[test]
+fn browser_origins_are_denied_by_default_and_allowed_only_by_exact_match() {
+    let sim = Sim::start(&Launch::new());
+    assert!(common::RawWs::connect(sim.control, Some("https://console.example")).is_none());
+    assert!(common::RawWs::connect(sim.control, None).is_some());
+    sim.stop();
+
+    let sim = Sim::start(
+        &Launch::new()
+            .arg("--ws-origin")
+            .arg("https://console.example"),
+    );
+    assert!(common::RawWs::connect(sim.control, Some("https://console.example")).is_some());
+    assert!(common::RawWs::connect(sim.control, Some("https://console.example.evil")).is_none());
+    assert!(common::RawWs::connect(sim.control, Some("https://other.example")).is_none());
     sim.stop();
 }
 
@@ -837,7 +814,7 @@ async fn a_held_scan_is_one_at_a_time_and_a_connection_never_reads_the_pages_of_
         Err(Error::Device(ErrorCode::Busy))
     ));
     // Pages are read again and again, the same each time.
-    let read = async |device: &mut Device<TcpLink>| {
+    let read = async |device: &mut Device<WsLink>| {
         device
             .read_records_page(service, action, &schema.results, &token)
             .await

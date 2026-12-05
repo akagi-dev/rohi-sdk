@@ -246,10 +246,10 @@ mod tests {
             ["rohi", "-o", "json", "wireless", "wifi_scan"]
         );
         assert_eq!(
-            lifted("rohi system reboot --device=tcp://h:1 --color never"),
+            lifted("rohi system reboot --device=ws://h:1 --color never"),
             [
                 "rohi",
-                "--device=tcp://h:1",
+                "--device=ws://h:1",
                 "--color",
                 "never",
                 "system",
@@ -257,8 +257,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            lifted("rohi -D tcp://h:1 system -ojson reboot"),
-            ["rohi", "-D", "tcp://h:1", "-ojson", "system", "reboot"]
+            lifted("rohi -D ws://h:1 system -ojson reboot"),
+            ["rohi", "-D", "ws://h:1", "-ojson", "system", "reboot"]
         );
         // Words after `--` are values.
         assert_eq!(

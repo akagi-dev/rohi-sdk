@@ -23,7 +23,7 @@
 ## 🔌 Supported hardware
 
 * Altruist Urban on **ESP32-C3** and **ESP32-C6** (the C6 pin map is not yet verified on hardware).
-* Altruist Insight on **ESP32-C6**: headless SCD41 and BME680 sensing and open BLE Control, without Wi-Fi/IP; not yet verified on hardware. See [build, connection and security notes](docs/getting-started/build-and-test.md#altruist-insight-headless-esp32-c6).
+* Altruist Insight on **ESP32-C6**: headless SCD41 and BME680 sensing, open BLE Control, Wi-Fi/IP and NTP; not yet verified on hardware. See [build, connection and security notes](docs/getting-started/build-and-test.md#altruist-insight-headless-esp32-c6).
 * What is implemented, integrated, built and verified per board: the [support matrix](docs/support/overview.md) (machine-readable: [`device-matrix.toml`](device-matrix.toml)).
 
 
@@ -32,7 +32,7 @@
 * Sensors: BMP280/BME280, BME680, SCD40/SCD41, SDS011, I²S noise microphone, typed measurements.
 * Power-fail-safe configuration store of typed sections.
 * Wi-Fi station and portable DNS/TCP networking.
-* Local BLE control plane and the `rohi` desktop client.
+* Local BLE and WebSocket control (`ws://`) with the `rohi` desktop client; see [access and key setup](docs/use/desktop/access.md).
 
 ## ⚡ Quickstart
 
@@ -61,9 +61,9 @@ More: [usage examples](examples/src/bin) and the **[ROHI SDK Book](https://rohi.
 |------|---------|
 | [`crates/`](crates) | SDK libraries: `rohi-sensors`, `rohi-hal`, `rohi-config`, `rohi-net`, `rohi-control*` and their ESP and `std` platform crates (`rohi-net-std`, `rohi-sim`) |
 | [`firmwares/altruist-urban`](firmwares/altruist-urban) | [Altruist Urban](https://robonomics.network/devices/altruist/) firmware |
-| [`firmwares/altruist-insight`](firmwares/altruist-insight) | Headless Insight: SCD41, BME680 and BLE Control, no Wi-Fi/IP |
-| [`firmwares/altruist-urban`](firmwares/altruist-urban) `--features std` | the same application as a host process: host IP, TCP and BlueZ BLE control, optional simulated sensors (`cargo run -p altruist-urban --bin altruist-urban --features std,std-tcp,sensor-simulator`) |
+| [`firmwares/altruist-insight`](firmwares/altruist-insight) | Headless Insight: SCD41 and BME680 sensing, BLE Control, Wi-Fi/IP and NTP |
+| [`firmwares/altruist-urban`](firmwares/altruist-urban) `--features std` | the same application as a host process: host IP, WebSocket and BlueZ BLE control, optional simulated sensors (`cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator`) |
 | [`examples/`](examples/src/bin) | one hardware example per sensor and a configuration self-test |
-| [`tools/rohi`](tools/rohi) | BLE and TCP client library and command line tool |
+| [`tools/rohi`](tools/rohi) | BLE and WebSocket (`ws://HOST:PORT/`) client library and command line tool |
 | [`device-matrix.toml`](device-matrix.toml) | machine-readable support matrix (validated by `tools/devices`) |
 | [`docs/`](docs) | the SDK book (mdBook) |

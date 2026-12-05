@@ -19,7 +19,7 @@
 //! Local control plane: the Altruist Urban side of `rohi-control`.
 //!
 //! ```text
-//! control link (BLE on the ESP; BLE and/or TCP on `std`) -> rohi-control
+//! control link (BLE and/or WebSocket on ESP and `std`) -> rohi-control
 //!                                                              |
 //!                                             UrbanDevice (this module)
 //!                          config sections: wifi, network, ble, connectivity, location, time, logging,
@@ -29,7 +29,7 @@
 //!                                  control
 //!                          actions: wifi, identity, logging (read, download, clear),
 //!                                   system (reboot, factory_reset),
-//!                                   control (tcp_generate_psk)
+//!                                   control (ws_generate_psk)
 //! ```
 //!
 //! The registries only talk to runtime handles; they never own a store, a flash
@@ -53,7 +53,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Delay;
 use rohi_sdk::control::{ControlAccess, Device, DeviceInfo};
 use rohi_sdk::crash::Report;
-use rohi_sdk::endpoints::{ControlService, PSK_LEN, PskStore, PskStoreError, TcpPskSection};
+use rohi_sdk::endpoints::{ControlService, PSK_LEN, PskStore, PskStoreError, WsPskSection};
 use rohi_sdk::identity::{Identity, IdentityService, IdentityStore, IdentityStoreError, PublicKey};
 use rohi_sdk::location::LocationService;
 use rohi_sdk::net::{BleProbe, IpBackend, NetworkHandle, WirelessService};
@@ -99,13 +99,13 @@ fn identity_error(error: ConfigError) -> IdentityStoreError {
     }
 }
 
-/// The access state of the control plane: the mode of the TCP endpoint, whether a TCP
+/// The access state of the control plane: the mode of the WebSocket endpoint, whether a
 /// pre-shared key is provisioned, and the state and counters of the endpoints. The configuration
 /// owner publishes into it, the control worker reads it, and the `control` service reports it.
-pub static ACCESS: ControlAccess = ControlAccess::new(access_entropy);
+pub static ACCESS: crate::tasks::OnDemand<ControlAccess> = crate::tasks::OnDemand::new();
 
-/// The random source of the TCP handshake, set by the platform before the control
-/// plane starts. Without one no TCP client can complete the handshake.
+/// The random source of the PSK handshake, set by the platform before the control
+/// plane starts. Without one no WebSocket client can complete the handshake.
 type EntropySource = fn(&mut [u8]) -> bool;
 
 static ENTROPY: BlockingMutex<CriticalSectionRawMutex, Cell<Option<EntropySource>>> =
@@ -117,10 +117,10 @@ fn access_entropy(dst: &mut [u8]) -> bool {
 
 /// The access state of the control plane, see [`ACCESS`].
 pub fn access() -> &'static ControlAccess {
-    &ACCESS
+    ACCESS.get(|| ControlAccess::new(access_entropy))
 }
 
-/// Sets the cryptographic random source of the TCP handshake. It must return
+/// Sets the cryptographic random source of the PSK handshake. It must return
 /// `false` rather than weak bytes.
 pub fn set_access_entropy(source: fn(&mut [u8]) -> bool) {
     ENTROPY.lock(|cell| cell.set(Some(source)));
@@ -132,7 +132,7 @@ pub struct StoredPsk(ConfigHandle);
 impl PskStore for StoredPsk {
     async fn store(&self, key: &[u8; PSK_LEN]) -> Result<(), PskStoreError> {
         // The section wipes itself when it is dropped, at the end of this call.
-        let section = TcpPskSection::new(*key);
+        let section = WsPskSection::new(*key);
         self.0.set(&section).await.map_err(psk_error)
     }
 }
@@ -144,31 +144,30 @@ fn psk_error(error: ConfigError) -> PskStoreError {
     }
 }
 
-// The key the TCP frontend authenticates clients with: a process of the host platform holds it in
-// memory, a device does not hold it at all (it has no TCP endpoint; the key stays in the flash).
-#[cfg(feature = "std-tcp")]
-static TCP_KEY: BlockingMutex<CriticalSectionRawMutex, Cell<Option<[u8; PSK_LEN]>>> =
+// The active key is published only to builds with a WebSocket endpoint.
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
+static WS_KEY: BlockingMutex<CriticalSectionRawMutex, Cell<Option<[u8; PSK_LEN]>>> =
     BlockingMutex::new(Cell::new(None));
 
-/// Replaces the key of the TCP frontend: the stored one when committed or loaded, a key given on
+/// Replaces the key of the WebSocket frontend: the stored one when committed or loaded, a key given on
 /// the command line, or none.
-#[cfg(feature = "std-tcp")]
-pub fn set_tcp_key(key: Option<[u8; PSK_LEN]>) {
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
+pub fn set_ws_key(key: Option<[u8; PSK_LEN]>) {
     use zeroize::Zeroize as _;
 
-    let mut old = TCP_KEY.lock(|cell| cell.replace(key));
+    let mut old = WS_KEY.lock(|cell| cell.replace(key));
     old.zeroize();
 }
 
-/// The [`PskSource`](rohi_sdk::tcp::PskSource) of the TCP endpoint of the host platform.
-#[cfg(feature = "std-tcp")]
+/// The [`PskSource`](rohi_sdk::ws::PskSource) of the WebSocket endpoint.
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct TcpKey;
+pub struct WsKey;
 
-#[cfg(feature = "std-tcp")]
-impl rohi_sdk::tcp::PskSource for TcpKey {
+#[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
+impl rohi_sdk::ws::PskSource for WsKey {
     fn psk(&self) -> Option<[u8; PSK_LEN]> {
-        TCP_KEY.lock(Cell::get)
+        WS_KEY.lock(Cell::get)
     }
 }
 
@@ -400,7 +399,7 @@ where
             reboot: reboot_fn,
             boot_report,
         }),
-        control: ControlService::new(&ACCESS, StoredPsk(config)),
+        control: ControlService::new(access(), StoredPsk(config)),
         #[cfg(feature = "meshtastic-uart")]
         meshtastic: crate::meshtastic::service(),
     });

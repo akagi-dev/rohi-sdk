@@ -77,7 +77,7 @@ embedded-io-async = { workspace = true, optional = true }
 
 [features]
 # Without a feature only the portable application is built. A platform feature
-# adds one platform: `std` (a host process, with `std-tcp` and/or `std-ble` as
+# adds one platform: `std` (a host process, with `std-ws` and/or `std-ble` as
 # control transports and `sensor-simulator` for simulated sensors) or, for
 # hardware, a chip feature of which exactly one must be selected, use
 # `cargo check-esp32c3`, `cargo check-esp32c6`, `cargo build-esp32c3` or
@@ -103,8 +103,10 @@ meshtastic-uart = [
 ]
 # LZ4 compressed log segments (`.log.lz4`). Off by default: plain-text segments, no codec in the image.
 lz4 = ["rohi-sdk/logging-lz4"]
-# ROHI control over TCP (development transport, loopback by default).
-std-tcp = ["std"]
+# ROHI control over WebSocket (loopback by default).
+std-ws = ["std"]
+# Omit the ESP WebSocket listener while retaining BLE control.
+no-ws = []
 # ROHI control over a BlueZ BLE peripheral (Linux).
 std-ble = ["std", "rohi-sdk/host-ble"]
 # Simulated BMx280, SCD4x, SDS011 and noise sensors and scenarios.
@@ -114,7 +116,9 @@ sensor-simulator = ["std", "rohi-sdk/sim-sensors"]
 crash-inject = ["esp"]
 esp = [
   "rohi-sdk/esp",
+  "rohi-sdk/ws",
   "rohi-sdk/heap-stats",
+  "dep:zeroize",
   "dep:esp-hal",
   "dep:esp-println",
   "dep:esp-bootloader-esp-idf",
@@ -148,32 +152,32 @@ tempfile = "3"
 tokio = { workspace = true, features = ["rt", "macros", "time", "sync", "io-util", "net"] }
 rohi = { path = "../../tools/rohi", default-features = false }
 rohi-control-proto.workspace = true
-rohi-control-tcp.workspace = true
+rohi-control-ws.workspace = true
 
 [[test]]
 name = "std"
-required-features = ["std", "std-tcp", "sensor-simulator"]
+required-features = ["std", "std-ws", "sensor-simulator"]
 
 [[test]]
 name = "std_plain"
-required-features = ["std", "std-tcp"]
+required-features = ["std", "std-ws"]
 
 [[test]]
 name = "std_logging"
-required-features = ["std", "std-tcp"]
+required-features = ["std", "std-ws"]
 
 [[test]]
 name = "std_ble"
-required-features = ["std", "std-tcp", "std-ble"]
+required-features = ["std", "std-ws", "std-ble"]
 
 [[test]]
 name = "std_system"
-required-features = ["std", "std-tcp"]
+required-features = ["std", "std-ws"]
 
 [[test]]
 name = "std_control"
-required-features = ["std", "std-tcp"]
+required-features = ["std", "std-ws"]
 
 [[test]]
 name = "std_telemetry"
-required-features = ["std", "std-tcp"]
+required-features = ["std", "std-ws"]

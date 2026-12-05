@@ -8,7 +8,7 @@ collection whether it had zero, three or sixteen records.
 | Format | What the action returns | Lifecycle | Example |
 |--------|-------------------------|-----------|---------|
 | **Empty** | nothing: the operation succeeded and has no data, by contract | one reply | `wireless.wifi_reconnect`, `system.reboot` |
-| **Inline** | one record of named, typed fields | one reply | `control.tcp_generate_psk` (`psk`, `fingerprint`) |
+| **Inline** | one record of named, typed fields | one reply | `control.ws_generate_psk` (`psk`, `fingerprint`) |
 | **Records** | a finite collection of records with one schema | snapshot, read page by page | `wireless.wifi_scan` (`ssid`, `rssi`, `channel`, `security`) |
 | **Feed** | one bounded page of a source that keeps changing, addressed by a cursor | stateless polling | `logging.tail` |
 | **Stream** | a binary snapshot of one or more named files | open, read chunks, close | `logging.download`, `connectivity.get_payload` |

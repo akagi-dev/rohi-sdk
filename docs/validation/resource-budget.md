@@ -8,6 +8,105 @@ and are re-measured when the limits change.
 The before/after report of the compact firmware change (optional LZ4, a 128 KiB log on the ESP32-C3, compile-time route and
 telemetry capacities, a smaller signed packet, TCP-only encryption) is [Compact firmware report](compact-firmware-report.md);
 its numbers replace the older ones of this page where they differ.
+
+## WebSocket control migration (2026-12-01)
+
+Static measurements compare original revision `11dbcc3d5388d064b83ba054f51fa5ec043851c0` with the
+WebSocket firmware implementation in `5118f99e9b74ed08023c3e57e7eb7d9d5dfaf5c5`. The original ESP
+firmware had BLE control but no network control listener; the new default includes WebSocket framing
+and PSK cryptography on ESP. These are compiler/linker measurements, **not hardware measurements**.
+Both builds used Rust 1.99.1, the existing `firmware` profile for C3 and `release` for C6,
+`-C force-frame-pointers`, and the default chip features without LZ4 or Meshtastic.
+
+| Metric (bytes) | C3 baseline | C3 WebSocket | Delta | C6 baseline | C6 WebSocket | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `.text` | 1,090,142 | 1,130,258 | +40,116 | 1,519,526 | 1,611,766 | +92,240 |
+| `.rodata` | 169,200 | 172,240 | +3,040 | 204,016 | 206,280 | +2,264 |
+| `.data` including `.data.wifi` | 29,536 | 29,584 | +48 | 32,796 | 32,868 | +72 |
+| `.bss` | 190,136 | 190,120 | −16 | 194,248 | 194,232 | −16 |
+| Linked Flash footprint | 1,389,586 | 1,432,790 | +43,204 | 1,892,482 | 1,987,058 | +94,576 |
+| All task pools | 37,016 | 36,880 | −136 | 36,992 | 36,856 | −136 |
+| Linker-reserved main stack | 36,968 | 36,936 | −32 | 136,816 | 136,760 | −56 |
+| Largest individual compiler frame | 12,240 | 12,240 | 0 | 9,632 | 9,632 | 0 |
+| Wireless heap reservation (within `.bss`) | 114,688 | 114,688 | 0 | 114,688 | 114,688 | 0 |
+
+Flash uses exactly the section accounting of `scripts/measure.sh`: loadable code/constant sections
+plus initialized data, not the debug ELF file size or an aligned flashing-container size. The increase
+includes the previously absent ESP network-control and authenticated-encryption paths; no second
+cryptographic implementation or HTTP/WebSocket framework is linked. The different chip profiles
+produce different code-size deltas. No memory budget, radio heap or TCP buffer capacity was increased.
+
+Every static memcheck limit passes on both chips. Remaining `.data` headroom is **16 B on C3 / 32 B
+on C6**; `.bss` headroom is **80 B / 68 B**. Main-stack reservations exceed their configured minima
+by 4,336 B / 4,860 B. These are budget margins, **not measured unused stack under load**; the maximum
+frame is not a bound on a complete call chain.
+
+### Task storage and shared buffers
+
+| Task pool (bytes, both chips unless noted) | Baseline | WebSocket | Delta |
+|---|---:|---:|---:|
+| `control_ws_task` | 0 | 1,880 | +1,880 |
+| `control_ble_task` | 2,800 | 784 | −2,016 |
+| `control_task` | 11,840 | 11,840 | 0 |
+| `ble_task` (C3 / C6) | 7,064 / 7,040 | 7,064 / 7,040 | 0 |
+| `bmx280_task` | 1,176 | 1,176 | 0 |
+| `config_task` | 1,288 | 1,288 | 0 |
+| `connectivity_task` | 3,416 | 3,416 | 0 |
+| `logging_task` | 1,824 | 1,824 | 0 |
+| `main` | 256 | 256 | 0 |
+| `net_runner_task` | 88 | 88 | 0 |
+| `noise_task` | 2,024 | 2,024 | 0 |
+| `ntp_task` | 1,696 | 1,696 | 0 |
+| `reboot_task` | 72 | 72 | 0 |
+| `scd4x_task` | 1,056 | 1,056 | 0 |
+| `sds011_task` | 712 | 712 | 0 |
+| `store_task` | 864 | 864 | 0 |
+| `wifi_task` | 840 | 840 | 0 |
+
+The BLE reduction comes from encoding its small error response synchronously instead of retaining a
+full generated Protobuf response across an await. HTTP Upgrade scratch is bounded to 896 B.
+`ControlAccess` is initialized in the existing zero-initialized `OnDemand` storage rather than
+occupying initialized data. Neither change removes BLE functionality.
+
+The **single shared `ControlHub` remains 3,208 B** on each chip, including its existing request and
+response storage. WebSocket unmasks/decrypts into the request slot and encrypts/sends from the response
+slot; framing adds no full-size message buffer. `NET_RESOURCES` remains **7,952 B**, including the
+unchanged two TCP slots: each has 1,024 B RX + 1,024 B TX, **4,096 B total TCP payload buffers**.
+One slot is available for the listener/client and one for the uplink; the listener reserves no socket
+while the IP interface is unavailable. The application transport does not allocate from the heap.
+
+Reproduce the static report with the existing infrastructure, using a separate build directory for
+the original revision to avoid reusing modified-source artifacts:
+
+```bash
+scripts/memcheck.sh images esp32c3 /tmp/rohi-ws
+scripts/memcheck.sh analyze esp32c3 /tmp/rohi-ws --base /tmp/rohi-baseline/task-memory-esp32c3.json
+scripts/memcheck.sh images esp32c6 /tmp/rohi-ws
+scripts/memcheck.sh analyze esp32c6 /tmp/rohi-ws --base /tmp/rohi-baseline/task-memory-esp32c6.json
+scripts/measure.sh esp32c3
+scripts/measure.sh esp32c6
+```
+
+### Hardware evidence still required
+
+Both reports finish with `NEEDS HARDWARE DATA`. No attached ESP32-C3/C6 was available. On **each**
+chip, all eight required live scenarios remain unmeasured:
+
+1. Boot with Wi-Fi disconnected.
+2. Wi-Fi connected without a WebSocket client.
+3. WebSocket handshake.
+4. Authenticated control traffic.
+5. Maximum-size request and response.
+6. Fragmented message.
+7. Repeated connect/disconnect and long-running leak checks.
+8. Wi-Fi reconnect while BLE control is active.
+
+Worst-case live stack depth/headroom, radio-thread stacks, minimum free wireless heap, stability,
+and Wi-Fi/BLE coexistence are therefore **not validated**. Host browser request/response, Origin
+rejection and WebCrypto handshake checks do not substitute for these device runs or for a complete
+encrypted browser-record exchange. See [Hardware testing](hardware-testing.md) for recording evidence.
+The hardware-dependent definition of done for the migration remains open.
+
 ## Altruist Urban firmware (Wi-Fi + BLE control)
 
 Measured with `size` on the release build (`cargo build-esp32c3` / `cargo build-esp32c6`), baseline = Wi-Fi only,

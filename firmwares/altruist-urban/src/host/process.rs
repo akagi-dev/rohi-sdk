@@ -89,7 +89,7 @@ impl std::error::Error for StartupError {}
 /// The interfaces of a running device, as reported by the READY line.
 #[derive(Clone, Debug, Default)]
 pub struct Interfaces {
-    /// The TCP control listener (`std-tcp`).
+    /// The WebSocket control listener (`std-ws`).
     pub control: Option<SocketAddr>,
     /// The development-management listener.
     pub manage: Option<SocketAddr>,

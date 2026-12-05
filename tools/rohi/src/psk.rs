@@ -15,10 +15,10 @@
 //  limitations under the License.
 //
 ///////////////////////////////////////////////////////////////////////////////
-//! The pre-shared key of the TCP endpoint, on the host.
+//! The pre-shared key of the WebSocket endpoint, on the host.
 //!
-//! The TCP endpoint of a device authenticates its clients with one 32-byte secret,
-//! see [`rohi_control_tcp::secure`]. The secret lives in a file of the user (64 hex
+//! The WebSocket endpoint of a device authenticates its clients with one 32-byte secret,
+//! see [`rohi_control_ws::secure`]. The secret lives in a file of the user (64 hex
 //! characters, readable by its owner only): it is never a command line argument, never logged
 //! and wiped from memory when dropped.
 
@@ -29,15 +29,15 @@ use zeroize::Zeroize;
 use crate::error::{Error, Result};
 
 /// A pre-shared key.
-pub struct TcpKey([u8; 32]);
+pub struct WsKey([u8; 32]);
 
-impl Drop for TcpKey {
+impl Drop for WsKey {
     fn drop(&mut self) {
         self.0.zeroize();
     }
 }
 
-impl TcpKey {
+impl WsKey {
     /// The key of `bytes`; all zeros is not a key.
     ///
     /// # Errors
@@ -160,23 +160,24 @@ mod tests {
         for text in ["", "abcd", &"zz".repeat(32), &"ab".repeat(33)] {
             assert!(parse_key(text).is_err(), "{text}");
         }
-        assert!(TcpKey::from_bytes([0; 32]).is_err());
+        assert!(WsKey::from_bytes([0; 32]).is_err());
     }
 
     #[test]
     fn a_key_file_that_others_can_read_is_refused() {
-        let dir = std::env::temp_dir().join(format!("rohi-psk-{}", std::process::id()));
+        let dir =
+            std::path::PathBuf::from("target").join(format!("rohi-psk-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("tcp.key");
+        let path = dir.join("ws.key");
         let key = [0x5a; 32];
         std::fs::write(&path, hex(&key)).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-            assert_eq!(TcpKey::load(&path).unwrap().as_bytes(), &key);
+            assert_eq!(WsKey::load(&path).unwrap().as_bytes(), &key);
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-            assert!(TcpKey::load(&path).is_err());
+            assert!(WsKey::load(&path).is_err());
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

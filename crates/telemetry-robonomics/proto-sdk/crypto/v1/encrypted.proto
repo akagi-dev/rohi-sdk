@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package crypto.v1;
+
+// SDK-owned schema, not part of the vendored upstream protocol.
+//
+// Upstream carries a private section as opaque `bytes` (`Urban.private`) and does
+// not define the encryption format. This SDK writes each section in the Robonomics
+// CPS self-describing encryption format (see `src/crypto.rs`), and this message
+// describes it for decoding in tests and tools.
+// Based on: https://github.com/airalab/robonomics/blob/master/frame/cps/README.md#self-describing-encryption-format
+message Encrypted {
+  // Encryption protocol version (currently always 1)
+  uint32 version = 1;
+
+  // Encryption algorithm identifier ("xchacha20": XChaCha20-Poly1305, 24-byte nonce).
+  string algorithm = 2;
+
+  // Sender's public key, used for ECDH key agreement.
+  bytes from = 3;
+
+  // Random nonce, unique for each message encrypted with the same key.
+  bytes nonce = 4;
+
+  // AEAD ciphertext including the 16-byte authentication tag.
+  bytes ciphertext = 5;
+}
