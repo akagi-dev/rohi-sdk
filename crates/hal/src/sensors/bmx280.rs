@@ -52,9 +52,7 @@ use core::fmt::Debug;
 use embedded_hal::i2c::ErrorKind;
 use embedded_hal_async::delay::DelayNs;
 use embedded_hal_async::i2c::I2c;
-use rohi_sensors::{
-    Bmx280Update, Celsius, MeasurementUpdate, Pascal, RelativeHumidity, SensorErrorCode, SensorKind,
-};
+use rohi_sensors::{Bmx280Update, Celsius, Pascal, RelativeHumidity, SensorErrorCode, SensorKind};
 
 use crate::runtime::{DriverError, SensorDriver};
 use rohi_time::Clock;
@@ -577,16 +575,14 @@ impl<I2C: I2c, D: DelayNs> Bmx280<I2C, D> {
 impl<I2C: I2c, D: DelayNs> SensorDriver for Bmx280<I2C, D> {
     const KIND: SensorKind = SensorKind::Bmx280;
     const WARMS_UP: bool = false;
+    type Sample = Bmx280Update;
     type Error = Error<I2C::Error>;
 
     async fn init(&mut self) -> Result<(), Self::Error> {
         self.initialize().await.map(|_| ())
     }
 
-    async fn sample<C: Clock>(
-        &mut self,
-        clock: &C,
-    ) -> Result<Option<MeasurementUpdate>, Self::Error> {
+    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<Self::Sample>, Self::Error> {
         let reading = self.measure().await?;
         let now = clock.now();
         let update = match reading.humidity {
@@ -600,7 +596,7 @@ impl<I2C: I2c, D: DelayNs> SensorDriver for Bmx280<I2C, D> {
                 Bmx280Update::bmp280(Celsius(reading.temperature), Pascal(reading.pressure), now)
             }
         };
-        Ok(Some(MeasurementUpdate::Bmx280(update)))
+        Ok(Some(update))
     }
 
     fn poll_interval_ms(&self) -> u32 {
@@ -686,10 +682,7 @@ mod tests {
         let mut sensor = Bmx280::new(bus, NoDelay, ADDRESS_PRIMARY);
         assert_eq!(block_on(sensor.initialize()), Ok(Chip::Bmp280));
         let clock = FixedClock(MonotonicTimestamp::from_millis(42));
-        let update = block_on(sensor.sample(&clock)).unwrap().unwrap();
-        let MeasurementUpdate::Bmx280(u) = update else {
-            panic!("wrong sensor")
-        };
+        let u = block_on(sensor.sample(&clock)).unwrap().unwrap();
         assert!(u.humidity.is_none());
         assert!((u.temperature.0 - 25.08).abs() < 0.01);
         assert!((u.pressure.0 - 100_653.27).abs() < 0.5);

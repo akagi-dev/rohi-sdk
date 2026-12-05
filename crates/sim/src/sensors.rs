@@ -25,7 +25,7 @@
 //! the control plane as
 //!
 //! ```text
-//! SimBmx280 -> MeasurementUpdate -> Runner -> SensorEvent -> EVENTS
+//! SimDriver -> Sample -> pipeline -> Runner -> SensorEvent -> EVENTS
 //!           -> store task -> MeasurementStore -> MeasurementsSnapshot
 //! ```
 //!
@@ -37,6 +37,8 @@ use core::marker::PhantomData;
 
 use embassy_time::{Instant, Timer};
 use log::trace;
+use rohi_hal::pipeline::scd4x::{Scd4xPipeline, Scd4xPipelineConfig, scd4x_pipeline};
+use rohi_hal::pipeline::{IdentityPipeline, MeasurementPipeline};
 use rohi_hal::runtime::{DriverError, RunnerConfig, SensorDriver};
 use rohi_sensors::{
     Bmx280Update, Celsius, Decibels, MeasurementUpdate, MicrogramsPerCubicMeter, NoiseUpdate,
@@ -124,11 +126,18 @@ pub trait Observe {
     const KIND: SensorKind;
     const WARMS_UP: bool;
 
+    /// Raw observation of the simulated driver.
+    type Sample;
+    /// Processing the firmware applies to this sensor.
+    type Pipeline: MeasurementPipeline<Input = Self::Sample, Output: Into<MeasurementUpdate>>;
+
+    fn pipeline() -> Self::Pipeline;
+
     fn observe(
         values: &Values,
         jitter: &mut impl FnMut(f32) -> f32,
         at: MonotonicTimestamp,
-    ) -> MeasurementUpdate;
+    ) -> Self::Sample;
 }
 
 pub struct Bmx280;
@@ -138,17 +147,24 @@ impl Observe for Bmx280 {
     const KIND: SensorKind = SensorKind::Bmx280;
     const WARMS_UP: bool = false;
 
+    type Sample = Bmx280Update;
+    type Pipeline = IdentityPipeline<Bmx280Update>;
+
+    fn pipeline() -> Self::Pipeline {
+        IdentityPipeline::new()
+    }
+
     fn observe(
         values: &Values,
         jitter: &mut impl FnMut(f32) -> f32,
         at: MonotonicTimestamp,
-    ) -> MeasurementUpdate {
-        MeasurementUpdate::Bmx280(Bmx280Update::bme280(
+    ) -> Self::Sample {
+        Bmx280Update::bme280(
             Celsius(jitter(values.temperature)),
             RelativeHumidity(jitter(values.humidity)),
             Pascal(jitter(values.pressure) * 100.0),
             at,
-        ))
+        )
     }
 }
 
@@ -159,17 +175,24 @@ impl Observe for Scd4x {
     const KIND: SensorKind = SensorKind::Scd4x;
     const WARMS_UP: bool = true;
 
+    type Sample = Scd4xUpdate;
+    type Pipeline = Scd4xPipeline;
+
+    fn pipeline() -> Self::Pipeline {
+        scd4x_pipeline(Scd4xPipelineConfig::DEFAULT)
+    }
+
     fn observe(
         values: &Values,
         jitter: &mut impl FnMut(f32) -> f32,
         at: MonotonicTimestamp,
-    ) -> MeasurementUpdate {
-        MeasurementUpdate::Scd4x(Scd4xUpdate {
+    ) -> Self::Sample {
+        Scd4xUpdate {
             co2: Ppm(jitter(values.co2)),
             temperature: Celsius(jitter(values.temperature)),
             humidity: RelativeHumidity(jitter(values.humidity)),
             timestamp: at,
-        })
+        }
     }
 }
 
@@ -180,16 +203,23 @@ impl Observe for Sds011 {
     const KIND: SensorKind = SensorKind::Sds011;
     const WARMS_UP: bool = true;
 
+    type Sample = Sds011Update;
+    type Pipeline = IdentityPipeline<Sds011Update>;
+
+    fn pipeline() -> Self::Pipeline {
+        IdentityPipeline::new()
+    }
+
     fn observe(
         values: &Values,
         jitter: &mut impl FnMut(f32) -> f32,
         at: MonotonicTimestamp,
-    ) -> MeasurementUpdate {
-        MeasurementUpdate::Sds011(Sds011Update {
+    ) -> Self::Sample {
+        Sds011Update {
             pm25: MicrogramsPerCubicMeter(jitter(values.pm25)),
             pm10: MicrogramsPerCubicMeter(jitter(values.pm10)),
             timestamp: at,
-        })
+        }
     }
 }
 
@@ -200,16 +230,23 @@ impl Observe for Noise {
     const KIND: SensorKind = SensorKind::Microphone;
     const WARMS_UP: bool = false;
 
+    type Sample = NoiseUpdate;
+    type Pipeline = IdentityPipeline<NoiseUpdate>;
+
+    fn pipeline() -> Self::Pipeline {
+        IdentityPipeline::new()
+    }
+
     fn observe(
         values: &Values,
         jitter: &mut impl FnMut(f32) -> f32,
         at: MonotonicTimestamp,
-    ) -> MeasurementUpdate {
-        MeasurementUpdate::Microphone(NoiseUpdate {
+    ) -> Self::Sample {
+        NoiseUpdate {
             average: Decibels(jitter(values.noise_average)),
             maximum: Decibels(jitter(values.noise_maximum)),
             timestamp: at,
-        })
+        }
     }
 }
 
@@ -231,6 +268,7 @@ impl<O: Observe> SimDriver<O> {
 impl<O: Observe> SensorDriver for SimDriver<O> {
     const KIND: SensorKind = O::KIND;
     const WARMS_UP: bool = O::WARMS_UP;
+    type Sample = O::Sample;
     type Error = SimError;
 
     async fn init(&mut self) -> Result<(), SimError> {
@@ -243,7 +281,7 @@ impl<O: Observe> SensorDriver for SimDriver<O> {
         }
     }
 
-    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<MeasurementUpdate>, SimError> {
+    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<O::Sample>, SimError> {
         let (fault, warm_until_ms, values, relative) = {
             let world = world().lock();
             let sensor = &world.sensors[O::SENSOR.index()];

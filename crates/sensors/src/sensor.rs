@@ -385,6 +385,27 @@ pub enum MeasurementUpdate {
     Bme680(Bme680Update),
 }
 
+macro_rules! update_into_measurement {
+    ($($variant:ident($update:ty)),+ $(,)?) => {
+        $(impl From<$update> for MeasurementUpdate {
+            fn from(update: $update) -> Self {
+                Self::$variant(update)
+            }
+        })+
+    };
+}
+
+update_into_measurement! {
+    Bme680(Bme680Update),
+    Bmx280(Bmx280Update),
+    Scd4x(Scd4xUpdate),
+    Sds011(Sds011Update),
+    Microphone(NoiseUpdate),
+    Zmod4510(Zmod4510Update),
+    Ags3871(Ags3871Update),
+    RadSens(RadSensUpdate),
+}
+
 impl MeasurementUpdate {
     /// Sensor that produced the update.
     pub const fn sensor(&self) -> SensorKind {

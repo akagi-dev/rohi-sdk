@@ -28,14 +28,31 @@
 //! a stuck device cannot block the bus forever.
 //!
 //! ```text
-//! sensor task N: Runner { SensorDriver, Reporter } --SensorEvent--> EventBus
-//!                                                                    |
+//! sensor task N: Runner { SensorDriver, MeasurementPipeline, Reporter } --SensorEvent--> EventBus
+//!                                                                                          |
+//!                                                                        store task (rohi-sensors)|
 //!                                                  store task (rohi-sensors)
 //! ```
 //!
 //! `firmwares/altruist-urban/src/tasks/` and `src/esp/sensors.rs` are the
 //! maintained wiring of these pieces; the doctest of [`Runner`] shows the
 //! pieces on a host.
+//!
+//! # Measurement pipeline
+//!
+//! A [`Runner`] owns a [`MeasurementPipeline`](crate::pipeline::MeasurementPipeline)
+//! whose input is the [`SensorDriver::Sample`] of its driver and whose output
+//! goes to the reporter. Every sample passes through it ([`IdentityPipeline`](crate::pipeline::IdentityPipeline)
+//! when no processing is needed). Outcomes of one measurement:
+//!
+//! | Outcome | Published | Sensor lifecycle |
+//! |---------|-----------|------------------|
+//! | Output | `Measurements` event | `Ready`, failures and backoff reset |
+//! | Dropped (intentional) | nothing, logged at debug | unchanged, poll interval wait |
+//! | Failed | `SensorEvent::Error` with the code of the processor | unchanged, no backoff, poll interval wait |
+//!
+//! The raw sample is never published when processing produced no output. A
+//! driver error is handled as before (`Degraded`, `Error`, backoff).
 //!
 //! | Module | Role |
 //! |--------|------|

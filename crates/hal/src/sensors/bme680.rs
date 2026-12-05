@@ -67,8 +67,7 @@ use core::fmt::Debug;
 use embedded_hal::i2c::ErrorKind;
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 use rohi_sensors::{
-    Bme680Update, Celsius, MeasurementUpdate, Ohms, Pascal, RelativeHumidity, SensorErrorCode,
-    SensorKind,
+    Bme680Update, Celsius, Ohms, Pascal, RelativeHumidity, SensorErrorCode, SensorKind,
 };
 use rohi_time::Clock;
 
@@ -637,23 +636,21 @@ impl<I2C: I2c, D: DelayNs> Bme680<I2C, D> {
 impl<I2C: I2c, D: DelayNs> SensorDriver for Bme680<I2C, D> {
     const KIND: SensorKind = SensorKind::Bme680;
     const WARMS_UP: bool = false;
+    type Sample = Bme680Update;
     type Error = Error<I2C::Error>;
 
     async fn init(&mut self) -> Result<(), Self::Error> {
         self.initialize().await
     }
-    async fn sample<C: Clock>(
-        &mut self,
-        clock: &C,
-    ) -> Result<Option<MeasurementUpdate>, Self::Error> {
+    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<Self::Sample>, Self::Error> {
         let r = self.measure().await?;
-        Ok(Some(MeasurementUpdate::Bme680(Bme680Update {
+        Ok(Some(Bme680Update {
             temperature: Celsius(r.temperature),
             humidity: RelativeHumidity(r.humidity),
             pressure: Pascal(r.pressure),
             gas_resistance: r.gas_resistance.map(Ohms),
             timestamp: clock.now(),
-        })))
+        }))
     }
     fn poll_interval_ms(&self) -> u32 {
         MEASUREMENT_INTERVAL_MS
@@ -816,10 +813,7 @@ mod tests {
         driver.i2c.push_read(&field(0x20, 0));
         driver.i2c.push_read(&[0, 0x10, 1]);
         let clock = FixedClock(MonotonicTimestamp::from_millis(42));
-        let Some(MeasurementUpdate::Bme680(update)) = block_on(driver.sample(&clock)).unwrap()
-        else {
-            panic!("wrong update")
-        };
+        let update = block_on(driver.sample(&clock)).unwrap().unwrap();
         assert_eq!(update.timestamp, clock.0);
         assert_eq!(update.gas_resistance, None);
         assert_eq!(delay.waits(), [10, 160, 10]);

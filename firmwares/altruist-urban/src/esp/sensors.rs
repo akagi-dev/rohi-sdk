@@ -28,6 +28,8 @@ use esp_hal::uart::Uart;
 use log::info;
 use rohi_sdk::esp::hal::I2sMicrophone;
 use rohi_sdk::esp::hal::board::altruist_urban::AltruistUrban;
+use rohi_sdk::hal::pipeline::IdentityPipeline;
+use rohi_sdk::hal::pipeline::scd4x::{Scd4xPipelineConfig, scd4x_pipeline};
 use rohi_sdk::hal::runtime::{Runner, RunnerConfig, TimeoutI2c};
 use rohi_sdk::hal::sensors::{bmx280, noise, scd4x, sds011};
 use rohi_sdk::sensors::SensorKind;
@@ -82,6 +84,7 @@ pub async fn bmx280_task(i2c: I2cHandle) {
     let driver = bmx280::Bmx280::auto(i2c, Delay);
     let mut runner = Runner::new(
         driver,
+        IdentityPipeline::new(),
         esp_reporter(SensorKind::Bmx280),
         Delay,
         RunnerConfig::DEFAULT,
@@ -95,6 +98,7 @@ pub async fn scd4x_task(i2c: I2cHandle) {
     let driver = scd4x::Scd4x::new(i2c, Delay);
     let mut runner = Runner::new(
         driver,
+        scd4x_pipeline(Scd4xPipelineConfig::DEFAULT),
         esp_reporter(SensorKind::Scd4x),
         Delay,
         RunnerConfig::DEFAULT,
@@ -108,6 +112,7 @@ pub async fn sds011_task(uart: Uart<'static, Async>) {
     let driver = sds011::Sds011::new(uart, Delay, sds011::Config::DEFAULT);
     let mut runner = Runner::new(
         driver,
+        IdentityPipeline::new(),
         esp_reporter(SensorKind::Sds011),
         Delay,
         RunnerConfig::DEFAULT,
@@ -121,6 +126,7 @@ pub async fn noise_task(microphone: I2sMicrophone) {
     let driver = noise::Noise::new(microphone, Delay, noise::Config::DEFAULT);
     let mut runner = Runner::new(
         driver,
+        IdentityPipeline::new(),
         esp_reporter(SensorKind::Microphone),
         Delay,
         RunnerConfig::DEFAULT,

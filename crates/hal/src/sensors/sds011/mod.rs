@@ -100,9 +100,7 @@ use core::fmt::{self, Debug, Display};
 
 use embedded_hal_async::delay::DelayNs;
 use embedded_io_async::{ErrorKind, ErrorType, Read, ReadExactError, Write};
-use rohi_sensors::{
-    MeasurementUpdate, MicrogramsPerCubicMeter, Sds011Update, SensorErrorCode, SensorKind,
-};
+use rohi_sensors::{MicrogramsPerCubicMeter, Sds011Update, SensorErrorCode, SensorKind};
 
 use self::aggregate::{MAX_SAMPLES, Samples};
 use self::protocol::{Command, Frame, HEAD, REPLY_LEN, Reply};
@@ -603,16 +601,14 @@ impl<U: Read + Write, D: DelayNs + Clone> Sds011<U, D> {
 impl<U: Read + Write, D: DelayNs + Clone> SensorDriver for Sds011<U, D> {
     const KIND: SensorKind = SensorKind::Sds011;
     const WARMS_UP: bool = true;
+    type Sample = Sds011Update;
     type Error = Error<U::Error>;
 
     async fn init(&mut self) -> Result<(), Self::Error> {
         self.session(false).await.map(|_| ())
     }
 
-    async fn sample<C: Clock>(
-        &mut self,
-        clock: &C,
-    ) -> Result<Option<MeasurementUpdate>, Self::Error> {
+    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<Self::Sample>, Self::Error> {
         let Some((pm25, pm10)) = self.session(true).await? else {
             return Ok(None);
         };
@@ -622,11 +618,11 @@ impl<U: Read + Write, D: DelayNs + Clone> SensorDriver for Sds011<U, D> {
             pm25,
             pm10
         );
-        Ok(Some(MeasurementUpdate::Sds011(Sds011Update {
+        Ok(Some(Sds011Update {
             pm25: MicrogramsPerCubicMeter(f32::from(pm25) / 10.0),
             pm10: MicrogramsPerCubicMeter(f32::from(pm10) / 10.0),
             timestamp: clock.now(),
-        })))
+        }))
     }
 
     fn poll_interval_ms(&self) -> u32 {
@@ -788,10 +784,7 @@ mod tests {
             .count()
     }
 
-    fn pm_of(update: MeasurementUpdate) -> (f32, f32) {
-        let MeasurementUpdate::Sds011(u) = update else {
-            panic!("expected SDS011 update")
-        };
+    fn pm_of(u: Sds011Update) -> (f32, f32) {
         (u.pm25.0, u.pm10.0)
     }
 
@@ -803,9 +796,7 @@ mod tests {
         packet[2] == 6 && packet[4] == 1
     }
 
-    fn sample(
-        sensor: &mut Sds011<FakeSensor, NoDelay>,
-    ) -> Result<MeasurementUpdate, Error<FakeError>> {
+    fn sample(sensor: &mut Sds011<FakeSensor, NoDelay>) -> Result<Sds011Update, Error<FakeError>> {
         let clock = StepClock::new(1_000);
         block_on(sensor.sample(&clock)).map(|u| u.expect("update"))
     }
@@ -814,9 +805,7 @@ mod tests {
     fn sample_wakes_queries_and_sleeps() {
         let mut sensor = Sds011::new(FakeSensor::new((123, 456)), NoDelay, TEST_CONFIG);
 
-        let MeasurementUpdate::Sds011(u) = sample(&mut sensor).unwrap() else {
-            panic!("expected SDS011 update")
-        };
+        let u = sample(&mut sensor).unwrap();
         assert!((u.pm25.0 - 12.3).abs() < 1e-4, "{}", u.pm25.0);
         assert!((u.pm10.0 - 45.6).abs() < 1e-4);
 
@@ -852,9 +841,7 @@ mod tests {
         let mut uart = FakeSensor::new((50, 60));
         uart.chatty = true;
         let mut sensor = Sds011::new(uart, NoDelay, TEST_CONFIG);
-        let MeasurementUpdate::Sds011(u) = sample(&mut sensor).unwrap() else {
-            panic!("expected SDS011 update")
-        };
+        let u = sample(&mut sensor).unwrap();
         assert!((u.pm25.0 - 5.0).abs() < 1e-4);
     }
 
