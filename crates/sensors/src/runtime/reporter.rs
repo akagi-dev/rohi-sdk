@@ -21,7 +21,9 @@
 //! of one sensor and optionally mirrors its state into a shared
 //! [`SensorStates`] view.
 
-use crate::{MeasurementUpdate, SensorErrorCode, SensorEvent, SensorKind, SensorState};
+use crate::{
+    MeasurementUpdate, SensorErrorCode, SensorErrorStage, SensorEvent, SensorKind, SensorState,
+};
 use embassy_sync::blocking_mutex::raw::RawMutex;
 
 use super::bus::EventBus;
@@ -96,10 +98,16 @@ impl<'a, M: RawMutex, C: Clock, const N: usize> Reporter<'a, M, C, N> {
         self.bus.publish(SensorEvent::Measurements(update));
     }
 
-    /// Report a failed operation.
+    /// Report a failed acquisition operation.
     pub fn error(&mut self, error: SensorErrorCode) {
+        self.error_at_stage(SensorErrorStage::Acquisition, error);
+    }
+
+    /// Report a failure at the given stage without changing the sensor state.
+    pub fn error_at_stage(&mut self, stage: SensorErrorStage, error: SensorErrorCode) {
         self.bus.publish(SensorEvent::Error {
             sensor: self.kind,
+            stage,
             error,
             timestamp: self.clock.now(),
         });

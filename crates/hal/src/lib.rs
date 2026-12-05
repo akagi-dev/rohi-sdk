@@ -22,7 +22,7 @@
 //! `rohi-hal` is the hardware-facing part of the sensor stack: the drivers of
 //! the physical sensors, the lifecycle [`Runner`](runtime::Runner) that
 //! schedules acquisition and recovers from failures, and bounded I/O helpers
-//! such as [`TimeoutI2c`](runtime::TimeoutI2c). Drivers emit
+//! such as [`TimeoutI2c`](runtime::TimeoutI2c). Drivers emit raw samples, a [`pipeline`] turns them into
 //! [`rohi_sensors::MeasurementUpdate`]s and the runner publishes them through a
 //! [`rohi_sensors::runtime::Reporter`] into a
 //! [`rohi_sensors::runtime::EventBus`]. The measurement model, the store, the
@@ -43,7 +43,7 @@
 //! # Architecture & integration
 //!
 //! ```text
-//! physical sensor -> driver (sensors) -> Runner (runtime, one task per sensor)
+//! physical sensor -> driver (sensors) -> Runner (runtime, one task per sensor) -> pipeline
 //!   -> rohi_sensors::SensorEvent -> bounded EventBus -> store task
 //!   -> MeasurementStore -> MeasurementsSnapshot -> consumers
 //! ```
@@ -67,6 +67,7 @@
 //! | Module | Role |
 //! |--------|------|
 //! | [`runtime`] | [`Runner`](runtime::Runner), [`SensorDriver`](runtime::SensorDriver), [`RunnerConfig`](runtime::RunnerConfig), [`TimeoutI2c`](runtime::TimeoutI2c) |
+//! | [`pipeline`] | [`MeasurementPipeline`](pipeline::MeasurementPipeline), [`Processor`](pipeline::Processor), [`IdentityPipeline`](pipeline::IdentityPipeline), [`pipeline::scd4x`] |
 //! | [`sensors`] | Drivers [`sensors::bmx280`], [`sensors::scd4x`], [`sensors::sds011`], [`sensors::noise`] |
 //!
 //! Sensor drivers exist for the BMP280 / BME280, SCD40 / SCD41, SDS011 and an
@@ -107,6 +108,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod pipeline;
 pub mod runtime;
 pub mod sensors;
 

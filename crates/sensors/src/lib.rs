@@ -183,8 +183,8 @@ pub use measurements::{
 };
 pub use sensor::{
     Ags3871Update, Bme680Update, Bmx280Update, MeasurementUpdate, NoiseUpdate, RadSensUpdate,
-    Scd4xUpdate, Sds011Update, SensorErrorCode, SensorEvent, SensorKind, SensorState, SensorStatus,
-    SensorStatuses, Zmod4510Update,
+    Scd4xUpdate, Sds011Update, SensorErrorCode, SensorErrorStage, SensorEvent, SensorKind,
+    SensorState, SensorStatus, SensorStatuses, TimestampedSample, Zmod4510Update,
 };
 pub use store::MeasurementStore;
 pub use units::*;

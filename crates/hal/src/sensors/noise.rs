@@ -75,7 +75,7 @@
 use core::fmt::Debug;
 
 use embedded_hal_async::delay::DelayNs;
-use rohi_sensors::{Decibels, MeasurementUpdate, NoiseUpdate, SensorErrorCode, SensorKind};
+use rohi_sensors::{Decibels, NoiseUpdate, SensorErrorCode, SensorKind};
 
 use crate::runtime::{DriverError, SensorDriver};
 use rohi_time::{Clock, with_timeout};
@@ -326,6 +326,7 @@ impl<S: AudioSource, D: DelayNs> Noise<S, D> {
 impl<S: AudioSource, D: DelayNs> SensorDriver for Noise<S, D> {
     const KIND: SensorKind = SensorKind::Microphone;
     const WARMS_UP: bool = false;
+    type Sample = NoiseUpdate;
     type Error = Error<S::Error>;
 
     async fn init(&mut self) -> Result<(), Self::Error> {
@@ -338,16 +339,13 @@ impl<S: AudioSource, D: DelayNs> SensorDriver for Noise<S, D> {
         Ok(())
     }
 
-    async fn sample<C: Clock>(
-        &mut self,
-        clock: &C,
-    ) -> Result<Option<MeasurementUpdate>, Self::Error> {
+    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<Self::Sample>, Self::Error> {
         let levels = self.measure_window().await?;
-        Ok(Some(MeasurementUpdate::Microphone(NoiseUpdate {
+        Ok(Some(NoiseUpdate {
             average: Decibels(levels.average),
             maximum: Decibels(levels.maximum),
             timestamp: clock.now(),
-        })))
+        }))
     }
 
     fn poll_interval_ms(&self) -> u32 {
@@ -465,7 +463,7 @@ mod tests {
         };
         let mut noise = Noise::new(source, NoDelay, small_config());
         let clock = FixedClock(MonotonicTimestamp::from_millis(77));
-        let Some(MeasurementUpdate::Microphone(u)) = block_on(noise.sample(&clock)).unwrap() else {
+        let Some(u) = block_on(noise.sample(&clock)).unwrap() else {
             panic!("expected noise update")
         };
         assert!(u.average.0 <= u.maximum.0 + 0.01);

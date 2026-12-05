@@ -37,6 +37,7 @@ async fn run<O: Observe>(seed: Option<u64>) -> ! {
     let driver = SimDriver::<O>::new(seed);
     let mut runner = Runner::new(
         driver,
+        O::pipeline(),
         tasks::reporter(O::KIND, EmbassyClock),
         Delay,
         RUNNER,

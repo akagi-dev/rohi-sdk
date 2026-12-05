@@ -40,9 +40,7 @@ use core::fmt::Debug;
 use embedded_hal::i2c::ErrorKind;
 use embedded_hal_async::delay::DelayNs;
 use embedded_hal_async::i2c::I2c;
-use rohi_sensors::{
-    Celsius, MeasurementUpdate, Ppm, RelativeHumidity, Scd4xUpdate, SensorErrorCode, SensorKind,
-};
+use rohi_sensors::{Celsius, Ppm, RelativeHumidity, Scd4xUpdate, SensorErrorCode, SensorKind};
 
 use crate::runtime::{DriverError, SensorDriver};
 use rohi_time::Clock;
@@ -347,23 +345,21 @@ impl<I2C: I2c, D: DelayNs> Scd4x<I2C, D> {
 impl<I2C: I2c, D: DelayNs> SensorDriver for Scd4x<I2C, D> {
     const KIND: SensorKind = SensorKind::Scd4x;
     const WARMS_UP: bool = true;
+    type Sample = Scd4xUpdate;
     type Error = Error<I2C::Error>;
 
     async fn init(&mut self) -> Result<(), Self::Error> {
         self.initialize().await.map(|_| ())
     }
 
-    async fn sample<C: Clock>(
-        &mut self,
-        clock: &C,
-    ) -> Result<Option<MeasurementUpdate>, Self::Error> {
+    async fn sample<C: Clock>(&mut self, clock: &C) -> Result<Option<Self::Sample>, Self::Error> {
         let reading = self.measure().await?;
-        Ok(Some(MeasurementUpdate::Scd4x(Scd4xUpdate {
+        Ok(Some(Scd4xUpdate {
             co2: Ppm(reading.co2 as f32),
             temperature: Celsius(reading.temperature),
             humidity: RelativeHumidity(reading.humidity),
             timestamp: clock.now(),
-        })))
+        }))
     }
 
     fn poll_interval_ms(&self) -> u32 {
@@ -447,7 +443,7 @@ mod tests {
         bus.push_read(&words(&[612, 0x6667, 0x8000]));
         let mut s = Scd4x::new(bus, NoDelay);
         let clock = FixedClock(MonotonicTimestamp::from_millis(9));
-        let Some(MeasurementUpdate::Scd4x(u)) = block_on(s.sample(&clock)).unwrap() else {
+        let Some(u) = block_on(s.sample(&clock)).unwrap() else {
             panic!("expected SCD4x update")
         };
         assert_eq!(u.co2, Ppm(612.0));

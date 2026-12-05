@@ -177,10 +177,14 @@ pub struct SensorStatus {
     pub state: SensorState,
     /// Time of the last successful measurement update.
     pub last_success_at: Option<MonotonicTimestamp>,
-    /// Total number of reported errors.
+    /// Total number of reported acquisition errors.
     pub error_count: u32,
-    /// Last reported error, cleared by the next successful update.
+    /// Last reported acquisition error, cleared by the next successful update.
     pub last_error: Option<SensorErrorCode>,
+    /// Total number of reported processing errors.
+    pub processing_error_count: u32,
+    /// Last reported processing error, cleared by the next successful update.
+    pub last_processing_error: Option<SensorErrorCode>,
 }
 
 impl SensorStatus {
@@ -192,6 +196,8 @@ impl SensorStatus {
             last_success_at: None,
             error_count: 0,
             last_error: None,
+            processing_error_count: 0,
+            last_processing_error: None,
         }
     }
 }
@@ -385,6 +391,49 @@ pub enum MeasurementUpdate {
     Bme680(Bme680Update),
 }
 
+/// A raw sample carrying the time at which the driver acquired it.
+pub trait TimestampedSample {
+    /// The original acquisition timestamp.
+    fn timestamp(&self) -> MonotonicTimestamp;
+}
+
+macro_rules! update_into_measurement {
+    ($($variant:ident($update:ty)),+ $(,)?) => {
+        $(impl From<$update> for MeasurementUpdate {
+            fn from(update: $update) -> Self {
+                Self::$variant(update)
+            }
+        }
+
+        impl TimestampedSample for $update {
+            fn timestamp(&self) -> MonotonicTimestamp {
+                self.timestamp
+            }
+        })+
+
+        impl MeasurementUpdate {
+            /// Set the observation time to the original acquisition timestamp.
+            pub fn with_timestamp(mut self, timestamp: MonotonicTimestamp) -> Self {
+                match &mut self {
+                    $(Self::$variant(update) => update.timestamp = timestamp,)+
+                }
+                self
+            }
+        }
+    };
+}
+
+update_into_measurement! {
+    Bme680(Bme680Update),
+    Bmx280(Bmx280Update),
+    Scd4x(Scd4xUpdate),
+    Sds011(Sds011Update),
+    Microphone(NoiseUpdate),
+    Zmod4510(Zmod4510Update),
+    Ags3871(Ags3871Update),
+    RadSens(RadSensUpdate),
+}
+
 impl MeasurementUpdate {
     /// Sensor that produced the update.
     pub const fn sensor(&self) -> SensorKind {
@@ -415,6 +464,21 @@ impl MeasurementUpdate {
     }
 }
 
+impl TimestampedSample for MeasurementUpdate {
+    fn timestamp(&self) -> MonotonicTimestamp {
+        MeasurementUpdate::timestamp(self)
+    }
+}
+
+/// The stage at which a sensor operation failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SensorErrorStage {
+    /// The driver failed to initialize or acquire a sample.
+    Acquisition,
+    /// A processor failed after the driver acquired a sample.
+    Processing,
+}
+
 /// An event published by a sensor task and consumed by the
 /// [`MeasurementStore`](crate::MeasurementStore).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -434,9 +498,11 @@ pub enum SensorEvent {
     Error {
         /// The sensor.
         sensor: SensorKind,
+        /// The source of the error.
+        stage: SensorErrorStage,
         /// Error code.
         error: SensorErrorCode,
-        /// Time of the error.
+        /// Time the failure was reported, not the sample's acquisition time.
         timestamp: MonotonicTimestamp,
     },
 }

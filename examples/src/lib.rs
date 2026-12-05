@@ -113,9 +113,14 @@ pub async fn print_events_task() {
             ),
             SensorEvent::Error {
                 sensor,
+                stage,
                 error,
                 timestamp,
-            } => info!("[{} ms] {:?} error {:?}", timestamp.millis, sensor, error),
+            } => error!(
+                target: "sensor",
+                "Operation failed (sensor={} stage={:?} error={:?} time_ms={})",
+                sensor.tag(), stage, error, timestamp.millis
+            ),
         }
     }
 }

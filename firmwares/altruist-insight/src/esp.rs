@@ -33,6 +33,8 @@ use rohi_sdk::esp::hal::board::altruist_insight::AltruistInsight;
 use rohi_sdk::esp::net::{
     BleResources, BleRunner, EspBle, EspBleStatus, EspWifi, EspWireless, NetRunner,
 };
+use rohi_sdk::hal::pipeline::IdentityPipeline;
+use rohi_sdk::hal::pipeline::scd4x::{Scd4xPipelineConfig, scd4x_pipeline};
 use rohi_sdk::hal::runtime::{Runner, RunnerConfig, TimeoutI2c};
 use rohi_sdk::hal::sensors::{bme680, scd4x};
 use rohi_sdk::net::{ManagerConfig, NetworkHandle, WifiManager};
@@ -249,6 +251,7 @@ async fn sensor_task(i2c: SensorI2c) {
     let driver = scd4x::Scd4x::new(i2c, Delay);
     Runner::new(
         driver,
+        scd4x_pipeline(Scd4xPipelineConfig::DEFAULT),
         runtime::reporter(SensorKind::Scd4x),
         Delay,
         RunnerConfig::DEFAULT,
@@ -262,6 +265,7 @@ async fn bme680_task(i2c: SensorI2c) {
     let driver = bme680::Bme680::new(i2c, Delay, bme680::ADDRESS_PRIMARY);
     Runner::new(
         driver,
+        IdentityPipeline::new(),
         runtime::reporter(SensorKind::Bme680),
         Delay,
         RunnerConfig::DEFAULT,
