@@ -48,6 +48,8 @@ pub fn measurements() -> MeasurementHandle<'static, RawMutex> {
 /// Owns the measurement store and serves snapshots stamped when requested.
 pub async fn store() -> ! {
     let mut store = MeasurementStore::new();
+    store.expect_sensor(SensorKind::Scd4x);
+    store.expect_sensor(SensorKind::Bme680);
     loop {
         match select(EVENTS.receive(), SNAPSHOTS.accept()).await {
             Either::First(event) => store.apply(event),

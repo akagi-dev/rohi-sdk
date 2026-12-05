@@ -25,14 +25,15 @@
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use heapless::Vec;
 use rohi_service::{
+    Action, ActionAccess, ActionDescriptor, ActionError, ActionOutput, EnumDescriptor, EnumVariant,
     FIRST_SERVICE_ISSUE, FieldDescriptor, Issue, IssueDescriptor, IssueSeverity, MAX_ISSUES,
-    Service, ServiceHealth, ServiceSummary, Status, StatusWriter, Unit, Value, ValueKind,
-    WriteError,
+    ResultFormat, Service, ServiceHealth, ServiceSummary, Status, StatusWriter, Unit, Value,
+    ValueKind, WriteError,
 };
 
 use crate::measurements::{Measurement, MeasurementsSnapshot};
 use crate::runtime::{MeasurementHandle, MeasurementServiceError};
-use crate::sensor::{SensorKind, SensorState};
+use crate::sensor::{SensorKind, SensorState, SensorStatuses};
 use crate::units::{
     Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Pascal, Ppb, Ppm, PulseCount, RadiationLevel,
     RelativeHumidity,
@@ -69,7 +70,8 @@ canonical!(
 
 macro_rules! measurement_fields {
     ($($id:expr, $name:expr, $kind:expr, $unit:expr;)+) => {
-        &[$(FieldDescriptor::new($id, $name, $kind).unit($unit)),+]
+        &[$(FieldDescriptor::new($id, $name, $kind).unit($unit)),+,
+          FieldDescriptor::new(18, "inventory", ValueKind::Bytes)]
     };
 }
 
@@ -106,6 +108,7 @@ fn put<T: Canonical>(
 }
 
 fn write(out: &mut impl StatusWriter, snapshot: &MeasurementsSnapshot) -> Result<(), WriteError> {
+    out.bytes(18, &[snapshot.sensor_statuses.inventory()])?;
     let m = &snapshot.measurements;
     if let Some(g) = &m.bmx280 {
         put(out, 1, &g.temperature)?;
@@ -170,21 +173,18 @@ fn issue_code(kind: SensorKind) -> u32 {
 }
 
 fn summary(snapshot: &MeasurementsSnapshot) -> ServiceSummary {
-    let present = || {
-        snapshot
-            .sensor_statuses
-            .iter()
-            .filter(|status| status.state != SensorState::NotDetected)
-    };
+    let present = || snapshot.sensor_statuses.expected();
     let total = present().count();
     if total == 0 {
         return ServiceSummary::new(ServiceHealth::Unknown);
     }
     let failed = present()
-        .filter(|status| status.state == SensorState::Error)
+        .filter(|status| matches!(status.state, SensorState::Error | SensorState::NotDetected))
         .count();
     let degraded = present()
-        .filter(|status| status.state == SensorState::Degraded)
+        .filter(|status| {
+            status.state == SensorState::Degraded || status.last_processing_error.is_some()
+        })
         .count();
     let ready = present().any(|status| status.state == SensorState::Ready);
     let starting = present().all(|status| {
@@ -218,12 +218,14 @@ fn warn_unavailable(what: &str, error: MeasurementServiceError) {
 /// store owner task. The status fields (`<sensor>.<measurement>`, canonical
 /// units) are listed in the [crate documentation](crate#the-sensors-service).
 ///
-/// * **Health.** `unknown` when no sensor is detected (not an error) or while
-///   every present sensor is initializing or warming up. Otherwise `ok`;
+/// * **Health.** `unknown` when the inventory is empty or while
+///   every expected sensor is initializing or warming up. Otherwise `ok`;
 ///   `degraded` when some sensor is degraded or failed, or when no sensor is
-///   `Ready`; `error` when all present sensors failed. If the measurement owner
+///   `Ready`, or processing has failed; `error` when all expected sensors
+///   failed or are not detected. If the measurement owner
 ///   does not answer, the health is `unknown` and the status is empty.
-/// * **Issues.** A sensor in `Error` or `Degraded` state is an active issue
+/// * **Issues.** An expected sensor in `NotDetected`, `Error` or `Degraded`
+///   state, or with a processing error, is an active issue
 ///   with the code `<sensor>_fault` (`bmx280_fault`, `scd4x_fault`,
 ///   `sds011_fault`, `microphone_fault`, `zmod4510_fault`, `ags3871_fault`,
 ///   `radsens_fault`, `bme680_fault`); its severity tells a failure (error) from a degradation
@@ -233,8 +235,156 @@ fn warn_unavailable(what: &str, error: MeasurementServiceError) {
 #[derive(Service)]
 pub struct SensorsService<'a, M: RawMutex>(pub MeasurementHandle<'a, M>);
 
+impl<M: RawMutex> SensorsService<'_, M> {
+    /// Returns the shared runtime snapshot; [`SensorStatuses::expected`]
+    /// enumerates firmware inventory, including unavailable sensors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MeasurementServiceError`] when the store owner does not answer.
+    pub async fn runtime_statuses(&self) -> Result<SensorStatuses, MeasurementServiceError> {
+        Ok(self.0.snapshot().await?.sensor_statuses)
+    }
+}
+
+const SENSOR_ARG: &[FieldDescriptor] = &[FieldDescriptor::new(1, "sensor", ValueKind::U64)];
+const RUNTIME_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor::new(1, "status", ValueKind::Enum).with_enum(1),
+    FieldDescriptor::new(2, "available", ValueKind::Bool),
+    FieldDescriptor::new(3, "last_success_ms", ValueKind::U64).unit(Unit::Ms),
+];
+const ERROR_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor::new(1, "acquisition_errors", ValueKind::U64),
+    FieldDescriptor::new(2, "processing_errors", ValueKind::U64),
+    FieldDescriptor::new(3, "last_acquisition_error", ValueKind::Enum).with_enum(1),
+    FieldDescriptor::new(4, "last_processing_error", ValueKind::Enum).with_enum(1),
+];
+const BME680_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor::new(1, "bme680.temperature", ValueKind::F32).unit(Unit::Celsius),
+    FieldDescriptor::new(2, "bme680.humidity", ValueKind::F32).unit(Unit::Percent),
+    FieldDescriptor::new(3, "bme680.pressure", ValueKind::F32).unit(Unit::Pascal),
+    FieldDescriptor::new(4, "bme680.gas_resistance", ValueKind::F32).unit(Unit::Ohms),
+];
+const LIFECYCLE: &[EnumDescriptor] = &[EnumDescriptor::new(
+    1,
+    &[
+        EnumVariant::new(0, "not_detected"),
+        EnumVariant::new(1, "initializing"),
+        EnumVariant::new(2, "warming_up"),
+        EnumVariant::new(3, "ready"),
+        EnumVariant::new(4, "degraded"),
+        EnumVariant::new(5, "error"),
+    ],
+)];
+const ERRORS: &[EnumDescriptor] = &[EnumDescriptor::new(
+    1,
+    &[
+        EnumVariant::new(0, "timeout"),
+        EnumVariant::new(1, "bus"),
+        EnumVariant::new(2, "crc"),
+        EnumVariant::new(3, "invalid_data"),
+        EnumVariant::new(4, "not_ready"),
+        EnumVariant::new(5, "calibration"),
+        EnumVariant::new(6, "unknown"),
+    ],
+)];
+
+impl<M: RawMutex> Action for SensorsService<'_, M> {
+    const ACTIONS: &'static [ActionDescriptor] = &[
+        ActionDescriptor::new(1, "runtime", ActionAccess::Read)
+            .args(SENSOR_ARG)
+            .format(ResultFormat::Inline)
+            .results(RUNTIME_FIELDS)
+            .enums(LIFECYCLE),
+        ActionDescriptor::new(2, "errors", ActionAccess::Read)
+            .args(SENSOR_ARG)
+            .format(ResultFormat::Inline)
+            .results(ERROR_FIELDS)
+            .enums(ERRORS),
+        ActionDescriptor::new(3, "bme680_measurements", ActionAccess::Read)
+            .format(ResultFormat::Inline)
+            .results(BME680_FIELDS),
+    ];
+
+    async fn invoke(
+        &self,
+        action: u32,
+        args: &[(u32, Value)],
+        out: &mut impl ActionOutput,
+    ) -> Result<(), ActionError> {
+        if !matches!(action, 1..=3) {
+            return Err(ActionError::UnknownAction);
+        }
+        if action == 3 {
+            if !args.is_empty() {
+                return Err(ActionError::InvalidArgument);
+            }
+            let snapshot = self
+                .0
+                .snapshot()
+                .await
+                .map_err(|_| ActionError::Unavailable)?;
+            if !snapshot.sensor_statuses.expects(SensorKind::Bme680) {
+                return Err(ActionError::Rejected("not_expected"));
+            }
+            if let Some(g) = &snapshot.measurements.bme680 {
+                (|| {
+                    put(out, 1, &g.temperature)?;
+                    put(out, 2, &g.humidity)?;
+                    put(out, 3, &g.pressure)?;
+                    if let Some(value) = g.gas_resistance.value {
+                        out.f32(4, value.0)?;
+                    }
+                    Ok(())
+                })()
+                .map_err(|_: WriteError| ActionError::Internal)?;
+            }
+            return Ok(());
+        }
+        let kind = match args {
+            [(1, Value::U64(index))] => usize::try_from(*index)
+                .ok()
+                .and_then(|index| SensorKind::ALL.get(index))
+                .copied(),
+            _ => None,
+        }
+        .ok_or(ActionError::InvalidArgument)?;
+        let statuses = self
+            .runtime_statuses()
+            .await
+            .map_err(|_| ActionError::Unavailable)?;
+        if !statuses.expects(kind) {
+            return Err(ActionError::Rejected("not_expected"));
+        }
+        let status = statuses.get(kind);
+        let result = if action == 1 {
+            (|| {
+                out.variant(1, status.state as u32)?;
+                out.bool(2, status.available())?;
+                if let Some(time) = status.last_success_at {
+                    out.u64(3, time.millis)?;
+                }
+                Ok(())
+            })()
+        } else {
+            (|| {
+                out.u64(1, status.error_count.into())?;
+                out.u64(2, status.processing_error_count.into())?;
+                if let Some(error) = status.last_error {
+                    out.variant(3, error as u32)?;
+                }
+                if let Some(error) = status.last_processing_error {
+                    out.variant(4, error as u32)?;
+                }
+                Ok(())
+            })()
+        };
+        result.map_err(|_: WriteError| ActionError::Internal)
+    }
+}
+
 impl<M: RawMutex> Status for SensorsService<'_, M> {
-    const VERSION: u16 = 1;
+    const VERSION: u16 = 2;
     const STATUS_SCHEMA: &'static [FieldDescriptor] = FIELDS;
     const ISSUES: &'static [IssueDescriptor] = ISSUES;
     // A device without a working sensor still serves its other roles.
@@ -259,9 +409,12 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
                 return;
             }
         };
-        for status in snapshot.sensor_statuses.iter() {
-            let failed = status.state == SensorState::Error;
-            if !failed && status.state != SensorState::Degraded {
+        for status in snapshot.sensor_statuses.expected() {
+            let failed = matches!(status.state, SensorState::Error | SensorState::NotDetected);
+            if !failed
+                && status.state != SensorState::Degraded
+                && status.last_processing_error.is_none()
+            {
                 continue;
             }
             let issue = Issue {
@@ -328,6 +481,7 @@ mod tests {
         assert_eq!(
             out.0,
             [
+                (18, Value::bytes(&[1]).unwrap()),
                 (1, Value::F32(21.5)),
                 (2, Value::F32(45.0)),
                 (3, Value::F32(100_800.0))
@@ -354,7 +508,7 @@ mod tests {
             &store.snapshot(MonotonicTimestamp::from_millis(10)),
         )
         .unwrap();
-        assert!(out.0.is_empty());
+        assert_eq!(out.0, [(18, Value::bytes(&[128]).unwrap())]);
         store.apply(SensorEvent::Measurements(update(None)));
         let mut out = Collect::default();
         write(
@@ -362,7 +516,7 @@ mod tests {
             &store.snapshot(MonotonicTimestamp::from_millis(10)),
         )
         .unwrap();
-        assert!(out.0.is_empty());
+        assert_eq!(out.0, [(18, Value::bytes(&[128]).unwrap())]);
     }
 
     #[test]
@@ -410,7 +564,7 @@ mod tests {
         let runtime = MeasurementService::<NoopRawMutex>::new();
         let service = SensorsService(runtime.handle());
         let _registry = rohi_service::Statuses::<NoopRawMutex, _>::new((&service,));
-        assert_eq!(FIELDS.len(), 17);
+        assert_eq!(FIELDS.len(), 18);
         assert!(FIELDS.len() <= rohi_service::MAX_FIELDS);
         assert_eq!(
             FIELDS
@@ -435,6 +589,7 @@ mod tests {
                 (15, "ags3871.co"),
                 (16, "radsens.radiation"),
                 (17, "radsens.pulses"),
+                (18, "inventory"),
             ]
         );
     }
@@ -468,6 +623,167 @@ mod tests {
         assert_eq!(
             <SensorsService<'static, NoopRawMutex> as Service>::NAME,
             "sensors"
+        );
+    }
+
+    #[test]
+    fn runtime_queries_preserve_inventory_lifecycle_and_error_provenance() {
+        use crate::runtime::MeasurementService;
+        use crate::{SensorErrorCode, SensorErrorStage};
+        use embassy_futures::{block_on, join::join};
+        use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+        use rohi_service::ActionRegistry;
+
+        let runtime = MeasurementService::<NoopRawMutex>::new();
+        let service = SensorsService(runtime.handle());
+        let actions = (&service,);
+        let mut store = MeasurementStore::new();
+        store.expect_sensor(SensorKind::Scd4x);
+        let at = MonotonicTimestamp::from_millis(100);
+        assert_eq!(summary(&store.snapshot(at)).health, ServiceHealth::Error);
+        assert!(store.snapshot(at).measurements.scd4x.is_none());
+        let query = |action, index, snapshot| {
+            block_on(join(
+                actions.invoke(
+                    SensorsService::<NoopRawMutex>::ID,
+                    action,
+                    &[(1, Value::U64(index))],
+                ),
+                async {
+                    runtime.accept().await.respond(snapshot);
+                },
+            ))
+            .0
+        };
+        assert_eq!(
+            query(1, 0, store.snapshot(at)),
+            Err(ActionError::Rejected("not_expected"))
+        );
+        for state in [
+            SensorState::NotDetected,
+            SensorState::Initializing,
+            SensorState::WarmingUp,
+            SensorState::Ready,
+            SensorState::Degraded,
+            SensorState::Error,
+        ] {
+            store.apply(SensorEvent::StateChanged {
+                sensor: SensorKind::Scd4x,
+                state,
+                timestamp: at,
+            });
+            let result = query(1, 1, store.snapshot(at)).unwrap();
+            assert!(
+                result
+                    .inline()
+                    .unwrap()
+                    .contains(&(1, Value::Enum(state as u32)))
+            );
+            assert!(result.inline().unwrap().contains(&(
+                2,
+                Value::Bool(matches!(state, SensorState::Ready | SensorState::Degraded))
+            )));
+            assert_eq!(store.snapshot(at).sensor_statuses.expected().count(), 1);
+        }
+        for stage in [SensorErrorStage::Acquisition, SensorErrorStage::Processing] {
+            store.apply(SensorEvent::Error {
+                sensor: SensorKind::Scd4x,
+                stage,
+                error: SensorErrorCode::Timeout,
+                timestamp: at,
+            });
+        }
+        let result = query(2, 1, store.snapshot(at)).unwrap();
+        assert_eq!(
+            result.inline().unwrap().as_slice(),
+            &[
+                (1, Value::U64(1)),
+                (2, Value::U64(1)),
+                (3, Value::Enum(0)),
+                (4, Value::Enum(0)),
+            ]
+        );
+        store.apply(SensorEvent::Measurements(MeasurementUpdate::Scd4x(
+            crate::Scd4xUpdate {
+                co2: Ppm(600.0),
+                temperature: Celsius(22.0),
+                humidity: RelativeHumidity(40.0),
+                timestamp: at,
+            },
+        )));
+        store.apply(SensorEvent::Error {
+            sensor: SensorKind::Scd4x,
+            stage: SensorErrorStage::Processing,
+            error: SensorErrorCode::InvalidData,
+            timestamp: at,
+        });
+        let result = query(1, 1, store.snapshot(at)).unwrap();
+        assert_eq!(
+            result.inline().unwrap().as_slice(),
+            &[
+                (1, Value::Enum(3)),
+                (2, Value::Bool(true)),
+                (3, Value::U64(100)),
+            ]
+        );
+        assert_eq!(summary(&store.snapshot(at)).health, ServiceHealth::Degraded);
+        let result = query(2, 1, store.snapshot(at)).unwrap();
+        assert_eq!(
+            result.inline().unwrap().as_slice(),
+            &[(1, Value::U64(1)), (2, Value::U64(2)), (4, Value::Enum(3)),]
+        );
+    }
+
+    #[test]
+    fn bme680_common_measurements_are_read_only_and_keep_canonical_units() {
+        use crate::runtime::MeasurementService;
+        use embassy_futures::{block_on, join::join};
+        use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+        use rohi_service::ActionRegistry;
+
+        let runtime = MeasurementService::<NoopRawMutex>::new();
+        let service = SensorsService(runtime.handle());
+        let actions = (&service,);
+        let at = MonotonicTimestamp::from_millis(100);
+        let mut store = MeasurementStore::new();
+        store.expect_sensor(SensorKind::Bme680);
+        for gas_resistance in [None, Some(Ohms(1234.0))] {
+            store.apply(SensorEvent::Measurements(MeasurementUpdate::Bme680(
+                Bme680Update {
+                    temperature: Celsius(22.0),
+                    humidity: RelativeHumidity(50.0),
+                    pressure: Pascal(100_000.0),
+                    gas_resistance,
+                    timestamp: at,
+                },
+            )));
+            let result = block_on(join(
+                actions.invoke(SensorsService::<NoopRawMutex>::ID, 3, &[]),
+                async {
+                    runtime.accept().await.respond(store.snapshot(at));
+                },
+            ))
+            .0
+            .unwrap();
+            let fields = result.inline().unwrap();
+            assert!(fields.contains(&(1, Value::F32(22.0))));
+            assert!(fields.contains(&(2, Value::F32(50.0))));
+            assert!(fields.contains(&(3, Value::F32(100_000.0))));
+            assert_eq!(fields.len(), if gas_resistance.is_some() { 4 } else { 3 });
+        }
+        assert_eq!(BME680_FIELDS[3].unit, Unit::Ohms);
+        assert!(
+            SensorsService::<NoopRawMutex>::ACTIONS
+                .iter()
+                .all(|a| a.access == ActionAccess::Read)
+        );
+        assert_eq!(
+            block_on(actions.invoke(
+                SensorsService::<NoopRawMutex>::ID,
+                1,
+                &[(1, Value::U64(u64::MAX))]
+            )),
+            Err(ActionError::InvalidArgument)
         );
     }
 }
