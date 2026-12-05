@@ -23,6 +23,7 @@
 //! its measurements are available in the snapshot.
 
 use embassy_sync::blocking_mutex::raw::RawMutex;
+use embassy_time::{Duration, with_timeout};
 use heapless::Vec;
 use rohi_service::{
     Action, ActionAccess, ActionDescriptor, ActionError, ActionOutput, EnumDescriptor, EnumVariant,
@@ -236,14 +237,21 @@ fn warn_unavailable(what: &str, error: MeasurementServiceError) {
 pub struct SensorsService<'a, M: RawMutex>(pub MeasurementHandle<'a, M>);
 
 impl<M: RawMutex> SensorsService<'_, M> {
+    async fn snapshot(&self) -> Result<MeasurementsSnapshot, MeasurementServiceError> {
+        with_timeout(Duration::from_secs(1), self.0.snapshot())
+            .await
+            .map_err(|_| MeasurementServiceError::TimedOut)?
+    }
+
     /// Returns the shared runtime snapshot; [`SensorStatuses::expected`]
     /// enumerates firmware inventory, including unavailable sensors.
     ///
     /// # Errors
     ///
-    /// Returns [`MeasurementServiceError`] when the store owner does not answer.
+    /// Returns [`MeasurementServiceError::TimedOut`] if the owner does not
+    /// answer within one second. Cancellation releases the snapshot call lock.
     pub async fn runtime_statuses(&self) -> Result<SensorStatuses, MeasurementServiceError> {
-        Ok(self.0.snapshot().await?.sensor_statuses)
+        Ok(self.snapshot().await?.sensor_statuses)
     }
 }
 
@@ -320,7 +328,6 @@ impl<M: RawMutex> Action for SensorsService<'_, M> {
                 return Err(ActionError::InvalidArgument);
             }
             let snapshot = self
-                .0
                 .snapshot()
                 .await
                 .map_err(|_| ActionError::Unavailable)?;
@@ -391,7 +398,7 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
     const ESSENTIAL: bool = false;
 
     async fn summary(&self) -> ServiceSummary {
-        match self.0.snapshot().await {
+        match self.snapshot().await {
             Ok(snapshot) => summary(&snapshot),
             // The measurement owner did not answer.
             Err(e) => {
@@ -402,7 +409,7 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
     }
 
     async fn issues(&self, out: &mut Vec<Issue, MAX_ISSUES>) {
-        let snapshot = match self.0.snapshot().await {
+        let snapshot = match self.snapshot().await {
             Ok(snapshot) => snapshot,
             Err(e) => {
                 warn_unavailable("issues", e);
@@ -433,7 +440,7 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
     }
 
     async fn status(&self, out: &mut impl StatusWriter) -> Result<(), WriteError> {
-        match self.0.snapshot().await {
+        match self.snapshot().await {
             Ok(snapshot) => write(out, &snapshot),
             Err(e) => {
                 warn_unavailable("status", e);
@@ -785,5 +792,37 @@ mod tests {
             )),
             Err(ActionError::InvalidArgument)
         );
+    }
+
+    #[test]
+    fn an_unresponsive_owner_times_out_without_poisoning_later_queries() {
+        use crate::runtime::MeasurementService;
+        use embassy_futures::{block_on, join::join};
+        use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+        use rohi_service::ActionRegistry;
+
+        let runtime = MeasurementService::<NoopRawMutex>::new();
+        let service = SensorsService(runtime.handle());
+        let actions = (&service,);
+        assert_eq!(
+            block_on(actions.invoke(SensorsService::<NoopRawMutex>::ID, 1, &[(1, Value::U64(0))])),
+            Err(ActionError::Unavailable)
+        );
+        let mut store = MeasurementStore::new();
+        store.expect_sensor(SensorKind::Bmx280);
+        let result = block_on(join(
+            actions.invoke(SensorsService::<NoopRawMutex>::ID, 1, &[(1, Value::U64(0))]),
+            async {
+                for _ in 0..2 {
+                    runtime
+                        .accept()
+                        .await
+                        .respond(store.snapshot(MonotonicTimestamp::from_millis(10)));
+                }
+            },
+        ))
+        .0
+        .unwrap();
+        assert!(result.inline().unwrap().contains(&(1, Value::Enum(0))));
     }
 }

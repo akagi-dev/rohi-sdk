@@ -61,6 +61,8 @@ use crate::MeasurementsSnapshot;
 pub enum MeasurementServiceError {
     /// Another snapshot request is in flight; only [`MeasurementHandle::try_snapshot`] reports it.
     Busy,
+    /// A service-level snapshot deadline expired before the owner answered.
+    TimedOut,
 }
 
 /// Request/response channel between the owner task and its handles.

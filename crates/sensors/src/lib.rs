@@ -138,7 +138,8 @@
 //! are absent until the sensor has delivered a value. BME680 measurements are
 //! not fields of this generic service; they remain available in the snapshot.
 //! BME680 state still contributes to service health and issues. Every request
-//! takes a fresh snapshot.
+//! takes a fresh snapshot with a one-second deadline. A missing store owner
+//! makes queries return `Unavailable` and status health `unknown`.
 //!
 //! Firmware calls [`MeasurementStore::expect_sensor`] before sensor tasks start.
 //! An expected sensor remains in [`SensorStatuses::expected`] even when absent
