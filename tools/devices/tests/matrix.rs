@@ -107,8 +107,15 @@ fn dangling_references_are_rejected() {
 #[test]
 fn missing_evidence_path_is_rejected() {
     expect_error(
-        |m| m.evidence[5].reference = "crates/nowhere.rs".into(),
-        "does not exist",
+        |m| {
+            let evidence = m
+                .evidence
+                .iter_mut()
+                .find(|e| e.id == "src-bmx280")
+                .unwrap();
+            evidence.reference = "crates/nowhere.rs".into();
+        },
+        "evidence `src-bmx280`: `crates/nowhere.rs` does not exist",
     );
 }
 

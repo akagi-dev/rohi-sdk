@@ -37,6 +37,19 @@ fn protocol_version_is_two() {
 }
 
 #[test]
+fn ohms_unit_round_trips_with_stable_wire_value() {
+    let field = FieldDescriptor {
+        unit: Unit::Ohms,
+        ..Default::default()
+    };
+    let mut buf = [0u8; 16];
+    let len = encode(&field, &mut buf).unwrap();
+    assert_eq!(&buf[..len], &[0x20, 0x10]);
+    let decoded: FieldDescriptor = decode(&buf[..len]).unwrap();
+    assert_eq!(decoded.unit, Unit::Ohms);
+}
+
+#[test]
 fn stream_envelope_fields_match_the_wire_schema() {
     let read = Request {
         protocol_version: PROTOCOL_VERSION,

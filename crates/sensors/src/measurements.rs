@@ -82,8 +82,8 @@
 
 use crate::sensor::{SensorKind, SensorStatuses};
 use crate::units::{
-    Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Pascal, Ppb, Ppm, PulseCount, RadiationLevel,
-    RelativeHumidity,
+    Aqi, Celsius, Decibels, MicrogramsPerCubicMeter, Ohms, Pascal, Ppb, Ppm, PulseCount,
+    RadiationLevel, RelativeHumidity,
 };
 use rohi_time::MonotonicTimestamp;
 
@@ -209,12 +209,10 @@ impl FreshnessPolicy {
         Self { stale_after_ms }
     }
 
-    /// Default policy for a sensor, chosen longer than its measurement cadence
-    /// so that normal operation never shows `Stale`. The four sensors with a
-    /// driver (BMx280, SCD4x, SDS011, microphone) are checked against their
-    /// driver cadences by tests in `rohi-hal`; the defaults of the sensors
-    /// without a driver (ZMOD4510, AGS3871, RadSens) are not checked against
-    /// anything. Thresholds can be tuned through
+    /// Default policy for a sensor. The defaults for BMx280, SCD4x, SDS011 and
+    /// microphone are checked against their driver cadences by tests in
+    /// `rohi-hal`; the defaults for ZMOD4510, AGS3871, RadSens and BME680 are
+    /// not checked against a driver cadence. Thresholds can be tuned through
     /// [`crate::MeasurementStore::set_freshness_policy`].
     ///
     /// ```
@@ -236,6 +234,7 @@ impl FreshnessPolicy {
             SensorKind::Zmod4510 => Self::new(120_000),
             SensorKind::Ags3871 => Self::new(120_000),
             SensorKind::RadSens => Self::new(60_000),
+            SensorKind::Bme680 => Self::new(60_000),
         }
     }
 
@@ -263,6 +262,29 @@ impl Group for Bmx280Measurements {
             f(humidity);
         }
         f(&mut self.pressure);
+    }
+}
+
+/// BME680 measurements.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Bme680Measurements {
+    /// Temperature.
+    pub temperature: Measurement<Celsius>,
+    /// Relative humidity.
+    pub humidity: Measurement<RelativeHumidity>,
+    /// Pressure.
+    pub pressure: Measurement<Pascal>,
+    /// Gas resistance. An invalid or unavailable gas observation clears its
+    /// previous value and timestamp, leaving this measurement unavailable.
+    pub gas_resistance: Measurement<Ohms>,
+}
+
+impl Group for Bme680Measurements {
+    fn each(&mut self, f: &mut dyn FnMut(&mut dyn Cell)) {
+        f(&mut self.temperature);
+        f(&mut self.humidity);
+        f(&mut self.pressure);
+        f(&mut self.gas_resistance);
     }
 }
 
@@ -390,6 +412,8 @@ pub struct Measurements {
     pub ags3871: Option<Ags3871Measurements>,
     /// RadSens.
     pub radsens: Option<RadSensMeasurements>,
+    /// BME680.
+    pub bme680: Option<Bme680Measurements>,
 }
 
 impl Measurements {
@@ -403,6 +427,7 @@ impl Measurements {
             zmod4510: None,
             ags3871: None,
             radsens: None,
+            bme680: None,
         }
     }
 
@@ -416,6 +441,7 @@ impl Measurements {
             SensorKind::Zmod4510 => self.zmod4510.is_some(),
             SensorKind::Ags3871 => self.ags3871.is_some(),
             SensorKind::RadSens => self.radsens.is_some(),
+            SensorKind::Bme680 => self.bme680.is_some(),
         }
     }
 
@@ -443,6 +469,9 @@ impl Measurements {
             SensorKind::RadSens => {
                 self.radsens.get_or_insert_with(Default::default);
             }
+            SensorKind::Bme680 => {
+                self.bme680.get_or_insert_with(Default::default);
+            }
         }
     }
 
@@ -456,6 +485,7 @@ impl Measurements {
             SensorKind::Zmod4510 => self.zmod4510 = None,
             SensorKind::Ags3871 => self.ags3871 = None,
             SensorKind::RadSens => self.radsens = None,
+            SensorKind::Bme680 => self.bme680 = None,
         }
     }
 
@@ -469,6 +499,7 @@ impl Measurements {
             SensorKind::Zmod4510 => self.zmod4510.as_mut().map(|g| g.each(f)),
             SensorKind::Ags3871 => self.ags3871.as_mut().map(|g| g.each(f)),
             SensorKind::RadSens => self.radsens.as_mut().map(|g| g.each(f)),
+            SensorKind::Bme680 => self.bme680.as_mut().map(|g| g.each(f)),
         };
     }
 }

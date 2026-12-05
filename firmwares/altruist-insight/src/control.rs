@@ -85,6 +85,7 @@ where
 pub struct Services<S: ConfigStorage + 'static, B: BleProbe + 'static> {
     sensors: SensorsService<'static, RawMutex>,
     scd41: crate::sensor::Scd41Service<'static>,
+    bme680: crate::sensor::Bme680Service<'static>,
     logging: logging::Service,
     identity: IdentityService<&'static Configuration<S>>,
     wireless: Wireless<B>,
@@ -96,6 +97,7 @@ pub struct Services<S: ConfigStorage + 'static, B: BleProbe + 'static> {
 pub type StatusServices<S, B> = (
     &'static SensorsService<'static, RawMutex>,
     &'static crate::sensor::Scd41Service<'static>,
+    &'static crate::sensor::Bme680Service<'static>,
     &'static logging::Service,
     &'static IdentityService<&'static Configuration<S>>,
     &'static Wireless<B>,
@@ -131,6 +133,7 @@ where
     let services: &'static Services<S, B> = slot.init(Services {
         sensors: SensorsService(runtime::measurements()),
         scd41: crate::sensor::Scd41Service(runtime::measurements()),
+        bme680: crate::sensor::Bme680Service(runtime::measurements()),
         logging: logging::LOGGING.service(),
         identity: IdentityService(owner),
         wireless: Startup::new(
@@ -151,6 +154,7 @@ where
         Statuses::new((
             &services.sensors,
             &services.scd41,
+            &services.bme680,
             &services.logging,
             &services.identity,
             &services.wireless,
@@ -215,9 +219,9 @@ mod tests {
         assert_eq!(device.device_info().firmware, "altruist-insight");
         assert_eq!(device.config().section_count(), 2);
         let statuses = device.statuses();
-        assert_eq!(statuses.service_count(), 7);
+        assert_eq!(statuses.service_count(), 8);
         for name in [
-            "sensors", "scd41", "logging", "identity", "wireless", "time", "system",
+            "sensors", "scd41", "bme680", "logging", "identity", "wireless", "time", "system",
         ] {
             assert!(statuses.contains(service_id(name)));
             assert!(statuses.schema(service_id(name)).is_some());
@@ -241,6 +245,7 @@ mod tests {
         let services = Box::leak(Box::new(Services {
             sensors: SensorsService(runtime::measurements()),
             scd41: crate::sensor::Scd41Service(runtime::measurements()),
+            bme680: crate::sensor::Bme680Service(runtime::measurements()),
             logging: logging::LOGGING.service(),
             identity: IdentityService(&*owner),
             wireless: Startup::new(

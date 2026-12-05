@@ -53,6 +53,8 @@ pub enum Unit {
     MicrogramsPerCubicMeter,
     /// Microsieverts per hour.
     MicrosievertsPerHour,
+    /// Ohms.
+    Ohms,
 }
 
 /// One named value of an enum.

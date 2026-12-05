@@ -28,11 +28,11 @@ cargo build-esp32c6
 
 ## Altruist Insight: headless ESP32-C6
 
-The independent `altruist-insight` package reads the onboard SCD41, serves ROHI Control over BLE, runs Wi-Fi/IP
+The independent `altruist-insight` package reads the onboard SCD41 and BME680, serves ROHI Control over BLE, runs Wi-Fi/IP
 and synchronizes time over NTP. Wi-Fi starts unconfigured; sensing and BLE do not require a network or identity.
 There is no TCP control endpoint, connectivity service or telemetry uplink. The Robonomics packet format cannot
 encode SCD4x measurements; SCD41 telemetry requires a supported encoding and an integrated delivery backend.
-BME680, MicroSD, the display, LEDs and buttons are not initialized.
+MicroSD, the display, LEDs and buttons are not initialized.
 
 Run from the repository root:
 
@@ -70,6 +70,7 @@ rohi scan
 rohi -D ble://ALTRUIST-INSIGHT-XXXX status
 rohi -D ble://ALTRUIST-INSIGHT-XXXX status sensors
 rohi -D ble://ALTRUIST-INSIGHT-XXXX status scd41
+rohi -D ble://ALTRUIST-INSIGHT-XXXX status bme680
 rohi -D ble://ALTRUIST-INSIGHT-XXXX config
 rohi -D ble://ALTRUIST-INSIGHT-XXXX action
 rohi -D ble://ALTRUIST-INSIGHT-XXXX logs
@@ -82,8 +83,9 @@ terminal over a generic Bluetooth serial service.
 | Available service or operation | Use |
 |--------------------------------|-----|
 | Device summary | Firmware/platform identity, uptime and service health |
-| `sensors` | Latest SCD41 CO₂ (ppm), temperature (°C) and relative humidity (%), health and fault reporting |
+| `sensors` | SCD41 CO₂ (ppm), temperature (°C) and humidity (%), sensor health and fault reporting |
 | `scd41` | Sensor model, lifecycle state, availability, error count, last error and last-success uptime |
+| `bme680` | Sensor model and lifecycle, temperature (°C), humidity (%), pressure (Pa) and raw gas resistance (ohms) |
 | `wireless` | Wi-Fi and BLE status; scan, reconnect and disconnect actions |
 | `wireless` configuration | Wi-Fi and IP settings apply live; BLE name changes require a reboot |
 | `time` | NTP synchronization status; default public servers, not configurable on Insight |
@@ -128,9 +130,14 @@ its recovered Wi-Fi and logging settings before returning the error; inspect sta
 retrying. If recovery cannot read the store, it is quarantined, Wi-Fi is unconfigured and logging defaults apply.
 A failed factory reset likewise leaves storage unavailable until a successful retry.
 
-Sensor startup and transactions use the shared SCD4x driver and bounded retry/timeout behavior. Readings are absent
+Sensor startup and transactions use independent sensor runners on a shared bounded I²C bus. Readings are absent
 until available; faults are reported rather than stopping BLE or the whole runtime. Configuration storage failures
 also leave basic sensing and BLE diagnostics available.
+
+The schematic labels SCD41 at `0x62` and BME680 at `0x76` on SDA GPIO19 and SCL GPIO18.
+Gas resistance is a raw compensated resistance, not a VOC concentration or air-quality index. It is omitted
+until the sensor reports a valid measurement and a stable heater; temperature and humidity may be affected by
+heater self-heating and enclosure conditions. Stabilization and accuracy on this board are not yet measured.
 
 ### BLE security and deployment limits
 
@@ -159,6 +166,7 @@ firmware commit, then check:
 - USB serial boot/reset diagnostics and the detected flash capacity.
 - Advertising, connection, MTU/framing, disconnect and reconnect using `rohi`, before identity provisioning.
 - SCD41 discovery, periodic changes in readings and sensor state through Control.
+- BME680 discovery, environmental readings against reference instruments and gas resistance stabilization.
 - Sensor absence/read errors/timeouts without loss of BLE diagnostics, and recovery after the sensor returns.
 - Configuration persistence, RAM log tail/download/clear, system information, reboot and factory reset.
 - Wi-Fi scan, association, reconnect, IP acquisition, NTP synchronization and radio heap under concurrent BLE.

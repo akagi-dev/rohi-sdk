@@ -17,9 +17,10 @@
 ///////////////////////////////////////////////////////////////////////////////
 //! The sensors in the generic service pipeline.
 //!
-//! Every measurement of a present sensor is a status field named
-//! `<sensor>.<measurement>` in the canonical unit of its type, absent until
-//! the sensor delivered a value.
+//! Measurements other than BME680 are status fields named
+//! `<sensor>.<measurement>` in the canonical unit of their type, absent until
+//! the sensor delivered a value. BME680 still contributes to health and issues;
+//! its measurements are available in the snapshot.
 
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use heapless::Vec;
@@ -151,6 +152,7 @@ const ISSUES: &[IssueDescriptor] = &[
     IssueDescriptor::new(FIRST_SERVICE_ISSUE + 4, "zmod4510_fault"),
     IssueDescriptor::new(FIRST_SERVICE_ISSUE + 5, "ags3871_fault"),
     IssueDescriptor::new(FIRST_SERVICE_ISSUE + 6, "radsens_fault"),
+    IssueDescriptor::new(FIRST_SERVICE_ISSUE + 7, "bme680_fault"),
 ];
 
 fn issue_code(kind: SensorKind) -> u32 {
@@ -163,6 +165,7 @@ fn issue_code(kind: SensorKind) -> u32 {
             SensorKind::Zmod4510 => 4,
             SensorKind::Ags3871 => 5,
             SensorKind::RadSens => 6,
+            SensorKind::Bme680 => 7,
         }
 }
 
@@ -213,7 +216,7 @@ fn warn_unavailable(what: &str, error: MeasurementServiceError) {
 ///
 /// Wraps a [`MeasurementHandle`]: every request takes a fresh snapshot from the
 /// store owner task. The status fields (`<sensor>.<measurement>`, canonical
-/// units, at most 20) are listed in the [crate documentation](crate#the-sensors-service).
+/// units) are listed in the [crate documentation](crate#the-sensors-service).
 ///
 /// * **Health.** `unknown` when no sensor is detected (not an error) or while
 ///   every present sensor is initializing or warming up. Otherwise `ok`;
@@ -223,7 +226,7 @@ fn warn_unavailable(what: &str, error: MeasurementServiceError) {
 /// * **Issues.** A sensor in `Error` or `Degraded` state is an active issue
 ///   with the code `<sensor>_fault` (`bmx280_fault`, `scd4x_fault`,
 ///   `sds011_fault`, `microphone_fault`, `zmod4510_fault`, `ags3871_fault`,
-///   `radsens_fault`); its severity tells a failure (error) from a degradation
+///   `radsens_fault`, `bme680_fault`); its severity tells a failure (error) from a degradation
 ///   (warning). At most four issues are listed.
 /// * **Essential.** The service is not essential for the device: a device
 ///   without a working sensor still serves its other roles.
@@ -290,7 +293,9 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Bmx280Update, MeasurementStore, MeasurementUpdate, SensorEvent};
+    use crate::{
+        Bme680Update, Bmx280Update, MeasurementStore, MeasurementUpdate, Ohms, SensorEvent,
+    };
     use rohi_time::MonotonicTimestamp;
 
     #[derive(Default)]
@@ -326,6 +331,110 @@ mod tests {
                 (1, Value::F32(21.5)),
                 (2, Value::F32(45.0)),
                 (3, Value::F32(100_800.0))
+            ]
+        );
+    }
+
+    #[test]
+    fn bme680_measurements_are_not_in_generic_status() {
+        let mut store = MeasurementStore::new();
+        let update = |gas_resistance| {
+            MeasurementUpdate::Bme680(Bme680Update {
+                temperature: Celsius(22.0),
+                humidity: RelativeHumidity(50.0),
+                pressure: Pascal(100_000.0),
+                gas_resistance,
+                timestamp: MonotonicTimestamp::from_millis(10),
+            })
+        };
+        store.apply(SensorEvent::Measurements(update(Some(Ohms(1234.0)))));
+        let mut out = Collect::default();
+        write(
+            &mut out,
+            &store.snapshot(MonotonicTimestamp::from_millis(10)),
+        )
+        .unwrap();
+        assert!(out.0.is_empty());
+        store.apply(SensorEvent::Measurements(update(None)));
+        let mut out = Collect::default();
+        write(
+            &mut out,
+            &store.snapshot(MonotonicTimestamp::from_millis(10)),
+        )
+        .unwrap();
+        assert!(out.0.is_empty());
+    }
+
+    #[test]
+    fn bme680_faults_affect_health_and_are_reported() {
+        use crate::runtime::MeasurementService;
+        use embassy_futures::{block_on, join::join};
+        use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+
+        for (state, health, severity) in [
+            (
+                SensorState::Error,
+                ServiceHealth::Error,
+                IssueSeverity::Error,
+            ),
+            (
+                SensorState::Degraded,
+                ServiceHealth::Degraded,
+                IssueSeverity::Warning,
+            ),
+        ] {
+            let mut store = MeasurementStore::new();
+            store.apply(SensorEvent::StateChanged {
+                sensor: SensorKind::Bme680,
+                state,
+                timestamp: MonotonicTimestamp::from_millis(10),
+            });
+            let snapshot = store.snapshot(MonotonicTimestamp::from_millis(10));
+            assert_eq!(summary(&snapshot).health, health);
+            let runtime = MeasurementService::<NoopRawMutex>::new();
+            let service = SensorsService(runtime.handle());
+            let mut issues = Vec::new();
+            block_on(join(service.issues(&mut issues), async {
+                runtime.accept().await.respond(snapshot);
+            }));
+            assert_eq!(issues.len(), 1);
+            assert_eq!(issues[0].code, FIRST_SERVICE_ISSUE + 7);
+            assert_eq!(issues[0].severity, severity);
+        }
+    }
+
+    #[test]
+    fn sensors_schema_builds_in_registry() {
+        use crate::runtime::MeasurementService;
+        use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+        let runtime = MeasurementService::<NoopRawMutex>::new();
+        let service = SensorsService(runtime.handle());
+        let _registry = rohi_service::Statuses::<NoopRawMutex, _>::new((&service,));
+        assert_eq!(FIELDS.len(), 17);
+        assert!(FIELDS.len() <= rohi_service::MAX_FIELDS);
+        assert_eq!(
+            FIELDS
+                .iter()
+                .map(|field| (field.id, field.name))
+                .collect::<std::vec::Vec<_>>(),
+            [
+                (1, "bmx280.temperature"),
+                (2, "bmx280.humidity"),
+                (3, "bmx280.pressure"),
+                (4, "scd4x.co2"),
+                (5, "scd4x.temperature"),
+                (6, "scd4x.humidity"),
+                (7, "sds011.pm2_5"),
+                (8, "sds011.pm10"),
+                (9, "microphone.average"),
+                (10, "microphone.maximum"),
+                (11, "zmod4510.o3"),
+                (12, "zmod4510.no2"),
+                (13, "zmod4510.aqi_fast"),
+                (14, "zmod4510.aqi_epa"),
+                (15, "ags3871.co"),
+                (16, "radsens.radiation"),
+                (17, "radsens.pulses"),
             ]
         );
     }

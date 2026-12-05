@@ -79,6 +79,10 @@ unit!(
     Pascal(f32), "Pa"
 );
 unit!(
+    /// Electrical resistance in ohms.
+    Ohms(f32), "Ω"
+);
+unit!(
     /// Gas concentration in parts per million.
     Ppm(f32), "ppm"
 );

@@ -33,9 +33,11 @@ static EVENTS: EventBus<RawMutex, EVENT_QUEUE_CAPACITY> = EventBus::new();
 static SNAPSHOTS: MeasurementService<RawMutex> = MeasurementService::new();
 static REBOOT: Signal<RawMutex, ()> = Signal::new();
 
-/// Returns the SCD4x reporter for the bounded sensor event queue.
-pub fn reporter() -> Reporter<'static, RawMutex, EmbassyClock, EVENT_QUEUE_CAPACITY> {
-    Reporter::new(SensorKind::Scd4x, &EVENTS, EmbassyClock)
+/// Returns a sensor reporter for the bounded sensor event queue.
+pub fn reporter(
+    sensor: SensorKind,
+) -> Reporter<'static, RawMutex, EmbassyClock, EVENT_QUEUE_CAPACITY> {
+    Reporter::new(sensor, &EVENTS, EmbassyClock)
 }
 
 /// Returns the snapshot handle; the mutable measurement store is never shared.
@@ -69,8 +71,8 @@ pub fn spawn<S>(spawner: Spawner, name: &str, task: Result<SpawnToken<S>, SpawnE
 }
 
 /// Reports an unavailable sensor runtime through the existing event queue.
-pub fn sensor_unavailable() {
-    let mut reporter = reporter();
+pub fn sensor_unavailable(sensor: SensorKind) {
+    let mut reporter = reporter(sensor);
     reporter.error(rohi_sdk::sensors::SensorErrorCode::Unknown);
     reporter.set_state(rohi_sdk::sensors::SensorState::Error);
 }
@@ -96,19 +98,29 @@ mod tests {
     fn startup_failure_reaches_the_single_measurement_owner() {
         block_on(select(
             async {
-                let mut reporter = reporter();
+                let mut reporter = reporter(SensorKind::Scd4x);
                 reporter.set_state(SensorState::Initializing);
                 let snapshot = measurements().snapshot().await.unwrap();
                 assert_eq!(
                     snapshot.sensor_statuses.get(SensorKind::Scd4x).state,
                     SensorState::Initializing
                 );
-                sensor_unavailable();
+                sensor_unavailable(SensorKind::Scd4x);
                 let snapshot = measurements().snapshot().await.unwrap();
                 let status = snapshot.sensor_statuses.get(SensorKind::Scd4x);
                 assert_eq!(status.state, SensorState::Error);
                 assert_eq!(status.last_error, Some(SensorErrorCode::Unknown));
                 assert_eq!(status.error_count, 1);
+                reporter.set_state(SensorState::Ready);
+                sensor_unavailable(SensorKind::Bme680);
+                let snapshot = measurements().snapshot().await.unwrap();
+                assert_eq!(
+                    snapshot.sensor_statuses.get(SensorKind::Scd4x).state,
+                    SensorState::Ready
+                );
+                let bme = snapshot.sensor_statuses.get(SensorKind::Bme680);
+                assert_eq!(bme.state, SensorState::Error);
+                assert_eq!(bme.error_count, 1);
             },
             store(),
         ));

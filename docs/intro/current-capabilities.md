@@ -5,8 +5,8 @@ this page is an overview.
 
 | Area | State |
 |------|-------|
-| Boards | Altruist Urban on ESP32-C3 and ESP32-C6, plus headless Altruist Insight on ESP32-C6 with SCD41 and BLE Control only. The C6 pin maps and Insight runtime are **not verified on hardware**; see the [Insight workflow and security limits](../getting-started/build-and-test.md#altruist-insight-headless-esp32-c6). |
-| Sensors | BMP280/BME280, SCD40/SCD41, SDS011, I²S microphone noise level (unweighted dB SPL, not dBA). See [Sensors](https://docs.rs/rohi-hal/latest/rohi_hal/sensors/index.html). |
+| Boards | Altruist Urban on ESP32-C3 and ESP32-C6, plus headless Altruist Insight on ESP32-C6 with SCD41, BME680 and BLE Control. The C6 pin maps and Insight runtime are **not verified on hardware**; see the [Insight workflow and security limits](../getting-started/build-and-test.md#altruist-insight-headless-esp32-c6). |
+| Sensors | BMP280/BME280, BME680, SCD40/SCD41, SDS011, I²S microphone noise level (unweighted dB SPL, not dBA). See [Sensors](https://docs.rs/rohi-hal/latest/rohi_hal/sensors/index.html). |
 | Configuration | typed sections in a power-fail-safe store; only the user's overrides are persisted: [Configuration store](https://docs.rs/rohi-config) |
 | Networking | Wi-Fi station, DNS and TCP: [Networking](https://docs.rs/rohi-net) |
 | Services | config, status and actions of every module, discovered by name: [Service pipeline](https://docs.rs/rohi-service) |

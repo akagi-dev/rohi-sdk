@@ -192,6 +192,7 @@ enum Unit {
   UNIT_DECIBELS = 13;
   UNIT_MICROGRAMS_PER_CUBIC_METER = 14;
   UNIT_MICROSIEVERTS_PER_HOUR = 15;
+  UNIT_OHMS = 16;
 }
 
 message FieldDescriptor {

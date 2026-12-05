@@ -32,7 +32,7 @@
 //!
 //! # Overview
 //!
-//! This independent `no_std` application uses the Insight HAL and SCD4x driver.
+//! This independent `no_std` application uses the Insight HAL and SCD4x and BME680 drivers.
 //! The `esp32c6` feature enables the `altruist-insight-firmware` binary.
 //! Wi-Fi and NTP run independently of sensing. Identity provisioning is optional;
 //! connectivity and telemetry uplinks are not integrated.
@@ -49,12 +49,12 @@
 //! [`config::Configuration`] owns persistent logging and wireless overrides and identity.
 //! [`runtime`] owns the sensor event queue and snapshot requests.
 //! [`control`] composes the sensors, wireless, time, identity, logging and system services;
-//! [`sensor`] adds SCD41 lifecycle status without duplicating sensor state.
+//! [`sensor`] adds SCD41 and BME680 lifecycle status without duplicating sensor state.
 //!
 //! # Architecture and Integration
 //!
 //! ```text
-//! SCD41 -> sensor runner -> event queue -> measurement owner -> sensors status
+//! SCD41 / BME680 -> sensor runners -> event queue -> measurement owner -> sensors status
 //! BLE -> ControlHub -> Controller -> config / status / actions
 //! Wi-Fi -> IP -> NTP -> time status
 //! serial logger -> RAM log and tail -> logging diagnostics
@@ -77,7 +77,7 @@
 //! runner bounds I2C transactions and retries failures. BLE is open, without
 //! pairing or encryption. Logs are lost on reset; panic records remain in
 //! retained memory until reset policy expires them and appear in system status.
-//! Only SCD41 is supported; other Insight peripherals are not initialized.
+//! Other Insight peripherals are not initialized.
 //! BLE exposes Wi-Fi credentials and identity secrets to passive listeners
 //! during provisioning, and nearby clients can mutate settings. NTP uses
 //! default servers and is unauthenticated. Hardware operation and resource
@@ -91,7 +91,7 @@ pub mod control;
 pub mod logging;
 /// Sensor events, the measurement owner and deferred reboot.
 pub mod runtime;
-/// SCD41 lifecycle status over the measurement owner's snapshot handle.
+/// Sensor lifecycle status over the measurement owner's snapshot handle.
 pub mod sensor;
 /// NTP-backed wall-clock service.
 pub mod time;

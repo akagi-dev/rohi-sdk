@@ -16,7 +16,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! ESP32-C6 backends for BLE, Wi-Fi, NTP, configuration flash, serial and SCD41.
+//! ESP32-C6 backends for BLE, Wi-Fi, NTP, configuration flash, serial and sensors.
 
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_executor::Spawner;
@@ -34,8 +34,9 @@ use rohi_sdk::esp::net::{
     BleResources, BleRunner, EspBle, EspBleStatus, EspWifi, EspWireless, NetRunner,
 };
 use rohi_sdk::hal::runtime::{Runner, RunnerConfig, TimeoutI2c};
-use rohi_sdk::hal::sensors::scd4x;
+use rohi_sdk::hal::sensors::{bme680, scd4x};
 use rohi_sdk::net::{ManagerConfig, NetworkHandle, WifiManager};
+use rohi_sdk::sensors::SensorKind;
 use static_cell::StaticCell;
 
 use crate::config::Configuration;
@@ -98,15 +99,19 @@ pub fn start_runtime(spawner: Spawner) {
     runtime::spawn(spawner, "logging", logging_task());
 }
 
-/// Starts SCD41 on the HAL's shared asynchronous I2C bus.
+/// Starts SCD41 and BME680 on the HAL's shared asynchronous I2C bus.
 ///
 /// Each transaction is bounded to 200 ms; the existing sensor runner handles
 /// detection failures and retries without stopping BLE or the store.
 pub fn start_sensors(spawner: Spawner, board: AltruistInsight) {
     let bus = I2C_BUS.init(Mutex::new(board.i2c));
-    let i2c = TimeoutI2c::new(I2cDevice::new(bus), Delay, 200);
-    if !runtime::spawn(spawner, "scd4x", sensor_task(i2c)) {
-        runtime::sensor_unavailable();
+    let scd_i2c = TimeoutI2c::new(I2cDevice::new(bus), Delay, 200);
+    if !runtime::spawn(spawner, "scd4x", sensor_task(scd_i2c)) {
+        runtime::sensor_unavailable(SensorKind::Scd4x);
+    }
+    let bme_i2c = TimeoutI2c::new(I2cDevice::new(bus), Delay, 200);
+    if !runtime::spawn(spawner, "bme680", bme680_task(bme_i2c)) {
+        runtime::sensor_unavailable(SensorKind::Bme680);
     }
 }
 
@@ -242,9 +247,27 @@ async fn logging_task() {
 #[embassy_executor::task]
 async fn sensor_task(i2c: SensorI2c) {
     let driver = scd4x::Scd4x::new(i2c, Delay);
-    Runner::new(driver, runtime::reporter(), Delay, RunnerConfig::DEFAULT)
-        .run()
-        .await
+    Runner::new(
+        driver,
+        runtime::reporter(SensorKind::Scd4x),
+        Delay,
+        RunnerConfig::DEFAULT,
+    )
+    .run()
+    .await
+}
+
+#[embassy_executor::task]
+async fn bme680_task(i2c: SensorI2c) {
+    let driver = bme680::Bme680::new(i2c, Delay, bme680::ADDRESS_PRIMARY);
+    Runner::new(
+        driver,
+        runtime::reporter(SensorKind::Bme680),
+        Delay,
+        RunnerConfig::DEFAULT,
+    )
+    .run()
+    .await
 }
 
 #[embassy_executor::task]

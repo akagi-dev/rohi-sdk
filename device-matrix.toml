@@ -34,7 +34,7 @@ revision = "ESP32-C6 (airalab/hardware, Altruist/Insight)"
 chip = "esp32c6"
 rohi_support = "supported"
 firmware = ["rohi-altruist-insight", "altruist-firmware"]
-summary = "Indoor station with an SCD41 CO2 sensor. ROHI provides headless sensing, open BLE Control, Wi-Fi/IP and NTP; display support is not implemented. Hardware operation is not verified."
+summary = "Indoor station with SCD41 and BME680 sensors. ROHI provides headless sensing, open BLE Control, Wi-Fi/IP and NTP; display support is not implemented. Hardware operation is not verified."
 upstream = ["up-insight"]
 
 # --- Firmware -------------------------------------------------------------------------------------------------
@@ -53,7 +53,7 @@ name = "ROHI altruist-insight"
 owner = "rohi"
 location = "firmwares/altruist-insight"
 chips = ["esp32c6"]
-summary = "Headless ESP32-C6 firmware: SCD41 sensing, open BLE Control, Wi-Fi/IP, NTP, identity and RAM diagnostics; no telemetry uplink."
+summary = "Headless ESP32-C6 firmware: SCD41 and BME680 sensing, open BLE Control, Wi-Fi/IP, NTP, identity and RAM diagnostics; no telemetry uplink."
 
 [[firmware]]
 id = "altruist-firmware"
@@ -71,6 +71,13 @@ kind = "sensor"
 name = "BMP280 / BME280 environment"
 provides = "temperature (°C), pressure (Pa), relative humidity (%, BME280 only)"
 source = "crates/hal/src/sensors/bmx280.rs"
+
+[[capability]]
+id = "bme680"
+kind = "sensor"
+name = "BME680 environment and gas resistance"
+provides = "temperature (°C), pressure (Pa), relative humidity (%), raw gas resistance (ohms)"
+source = "crates/hal/src/sensors/bme680.rs"
 
 [[capability]]
 id = "scd4x"
@@ -205,8 +212,8 @@ missing = [
 id = "uc-insight"
 title = "Run ROHI on Altruist Insight"
 verdict = "partial"
-summary = "The headless altruist-insight firmware integrates SCD41 sensing, open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are absent; hardware operation remains unverified."
-capabilities = ["scd4x", "ble-control", "wifi-ip", "time-ntp", "display"]
+summary = "The headless altruist-insight firmware integrates SCD41 and BME680 sensing, open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are absent; hardware operation remains unverified."
+capabilities = ["scd4x", "bme680", "ble-control", "wifi-ip", "time-ntp", "display"]
 missing = [
   "Display driver",
   "Hardware verification",
@@ -243,6 +250,12 @@ id = "up-insight"
 kind = "upstream"
 title = "airalab/hardware: Altruist Insight"
 reference = "https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight"
+
+[[evidence]]
+id = "src-bme680"
+kind = "source"
+title = "Portable BME680 driver and tests"
+reference = "crates/hal/src/sensors/bme680.rs"
 
 [[evidence]]
 id = "up-insight-scd4x"
@@ -1123,6 +1136,23 @@ limitations = [
   "Reports the level in dBA, a different metric from the unweighted dB SPL of ROHI; the values must not be compared.",
 ]
 evidence = ["up-altruist-fw"]
+
+[[entry]]
+hardware = "altruist-insight-esp32c6"
+firmware = "rohi-altruist-insight"
+capability = "bme680"
+board_part = "documented"
+implementation = "implemented"
+integration = "integrated"
+host_tests = "passing"
+simulation = "none"
+target_build = "not-built"
+hardware_verification = "not-verified"
+limitations = [
+  "The schematic labels the shared I²C address 0x76; sensing, error recovery and accuracy have not been verified on physical Insight hardware.",
+  "Gas resistance is not a VOC concentration or air-quality index; heater stabilization and enclosure effects remain unmeasured.",
+]
+evidence = ["src-bme680", "src-board-insight", "src-fw-insight", "up-insight", "test-fw-insight"]
 
 [[entry]]
 hardware = "altruist-insight-esp32c6"

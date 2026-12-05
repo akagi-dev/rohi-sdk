@@ -25,9 +25,9 @@
 //! when a snapshot is produced, see [`measurements`](crate::measurements).
 
 use crate::measurements::{
-    Ags3871Measurements, Bmx280Measurements, FreshnessPolicy, Measurement, MeasurementState,
-    Measurements, MeasurementsSnapshot, NoiseMeasurements, RadSensMeasurements, Scd4xMeasurements,
-    Sds011Measurements, Zmod4510Measurements,
+    Ags3871Measurements, Bme680Measurements, Bmx280Measurements, FreshnessPolicy, Measurement,
+    MeasurementState, Measurements, MeasurementsSnapshot, NoiseMeasurements, RadSensMeasurements,
+    Scd4xMeasurements, Sds011Measurements, Zmod4510Measurements,
 };
 use crate::sensor::{
     MeasurementUpdate, SensorErrorCode, SensorEvent, SensorKind, SensorState, SensorStatuses,
@@ -132,7 +132,7 @@ impl MeasurementStore {
 
     /// Apply a sensor event.
     ///
-    /// - A measurement update stores the new values as valid and makes the
+    /// - A measurement update stores the available values as valid and makes the
     ///   sensor `Ready` in the same step, whatever its previous state (also
     ///   `Degraded` or `Error`): fresh values and `Ready` are never observable
     ///   apart.
@@ -144,7 +144,8 @@ impl MeasurementStore {
     /// - An error marks the measurements as errored and counts the error.
     ///
     /// The last valid value and its time are never discarded by an error or
-    /// a state change, only by `NotDetected`.
+    /// a state change, only by `NotDetected`. A BME680 update with no gas
+    /// resistance also clears that measurement's previous value and timestamp.
     pub fn apply(&mut self, event: SensorEvent) {
         match event {
             SensorEvent::Measurements(update) => self.apply_update(update),
@@ -221,6 +222,16 @@ impl MeasurementStore {
                 let g = m.radsens.get_or_insert_with(RadSensMeasurements::default);
                 g.radiation = Measurement::valid(u.radiation, at);
                 g.pulses = Measurement::valid(u.pulses, at);
+            }
+            MeasurementUpdate::Bme680(u) => {
+                let g = m.bme680.get_or_insert_with(Bme680Measurements::default);
+                g.temperature = Measurement::valid(u.temperature, at);
+                g.humidity = Measurement::valid(u.humidity, at);
+                g.pressure = Measurement::valid(u.pressure, at);
+                g.gas_resistance = match u.gas_resistance {
+                    Some(value) => Measurement::valid(value, at),
+                    None => Measurement::unavailable(),
+                };
             }
         }
 
