@@ -177,10 +177,14 @@ pub struct SensorStatus {
     pub state: SensorState,
     /// Time of the last successful measurement update.
     pub last_success_at: Option<MonotonicTimestamp>,
-    /// Total number of reported errors.
+    /// Total number of reported acquisition errors.
     pub error_count: u32,
-    /// Last reported error, cleared by the next successful update.
+    /// Last reported acquisition error, cleared by the next successful update.
     pub last_error: Option<SensorErrorCode>,
+    /// Total number of reported processing errors.
+    pub processing_error_count: u32,
+    /// Last reported processing error, cleared by the next successful update.
+    pub last_processing_error: Option<SensorErrorCode>,
 }
 
 impl SensorStatus {
@@ -192,6 +196,8 @@ impl SensorStatus {
             last_success_at: None,
             error_count: 0,
             last_error: None,
+            processing_error_count: 0,
+            last_processing_error: None,
         }
     }
 }

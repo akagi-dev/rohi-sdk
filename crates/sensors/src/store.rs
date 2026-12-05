@@ -30,7 +30,8 @@ use crate::measurements::{
     Scd4xMeasurements, Sds011Measurements, Zmod4510Measurements,
 };
 use crate::sensor::{
-    MeasurementUpdate, SensorErrorCode, SensorEvent, SensorKind, SensorState, SensorStatuses,
+    MeasurementUpdate, SensorErrorCode, SensorErrorStage, SensorEvent, SensorKind, SensorState,
+    SensorStatuses,
 };
 use rohi_time::MonotonicTimestamp;
 
@@ -141,7 +142,9 @@ impl MeasurementStore {
     ///   measurements unavailable / warming up, and `Ready` restores
     ///   measurements to valid if a value exists. `Error` marks them as
     ///   errored.
-    /// - An error marks the measurements as errored and counts the error.
+    /// - An acquisition error sets the sensor and its measurements to `Error`.
+    /// - A processing error only updates the processing error count and last
+    ///   processing error. Existing measurements continue to age normally.
     ///
     /// The last valid value and its time are never discarded by an error or
     /// a state change, only by `NotDetected`. A BME680 update with no gas
@@ -150,7 +153,22 @@ impl MeasurementStore {
         match event {
             SensorEvent::Measurements(update) => self.apply_update(update),
             SensorEvent::StateChanged { sensor, state, .. } => self.change_state(sensor, state),
-            SensorEvent::Error { sensor, error, .. } => self.record_error(sensor, error),
+            SensorEvent::Error {
+                sensor,
+                stage: SensorErrorStage::Acquisition,
+                error,
+                ..
+            } => self.record_acquisition_error(sensor, error),
+            SensorEvent::Error {
+                sensor,
+                stage: SensorErrorStage::Processing,
+                error,
+                ..
+            } => {
+                let status = self.statuses.get_mut(sensor);
+                status.processing_error_count = status.processing_error_count.saturating_add(1);
+                status.last_processing_error = Some(error);
+            }
         }
     }
 
@@ -239,6 +257,7 @@ impl MeasurementStore {
         status.state = SensorState::Ready;
         status.last_success_at = Some(at);
         status.last_error = None;
+        status.last_processing_error = None;
         if was == SensorState::Ready {
             log::trace!(
                 target: "sensor",
@@ -284,7 +303,7 @@ impl MeasurementStore {
         }
     }
 
-    fn record_error(&mut self, sensor: SensorKind, error: SensorErrorCode) {
+    fn record_acquisition_error(&mut self, sensor: SensorKind, error: SensorErrorCode) {
         let status = self.statuses.get_mut(sensor);
         status.state = SensorState::Error;
         status.error_count = status.error_count.saturating_add(1);

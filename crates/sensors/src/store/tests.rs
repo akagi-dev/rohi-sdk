@@ -68,7 +68,7 @@ fn state(sensor: SensorKind, state: SensorState, at: u64) -> SensorEvent {
 fn error(sensor: SensorKind, error: SensorErrorCode, at: u64) -> SensorEvent {
     SensorEvent::Error {
         sensor,
-        stage: crate::SensorErrorStage::Acquisition,
+        stage: SensorErrorStage::Acquisition,
         error,
         timestamp: ts(at),
     }
@@ -356,7 +356,59 @@ fn error_preserves_last_valid_value() {
     assert_eq!(status.state, SensorState::Error);
     assert_eq!(status.error_count, 1);
     assert_eq!(status.last_error, Some(SensorErrorCode::Bus));
+    assert_eq!(status.processing_error_count, 0);
+    assert_eq!(status.last_processing_error, None);
     assert_eq!(status.last_success_at, Some(ts(100)));
+}
+
+#[test]
+fn processing_errors_preserve_ready_state_and_measurement_freshness() {
+    let sensor = SensorKind::Scd4x;
+    let mut store = MeasurementStore::new();
+    store.set_freshness_policy(sensor, FreshnessPolicy::new(20));
+    store.apply(error(sensor, SensorErrorCode::Bus, 90));
+    store.apply(scd4x(22.7, 100));
+    let before = store.snapshot(ts(100));
+
+    for (at, error) in [
+        (105, SensorErrorCode::Unknown),
+        (110, SensorErrorCode::InvalidData),
+    ] {
+        store.apply(SensorEvent::Error {
+            sensor,
+            stage: SensorErrorStage::Processing,
+            error,
+            timestamp: ts(at),
+        });
+    }
+
+    let after = store.snapshot(ts(110));
+    assert_eq!(after.measurements, before.measurements);
+    assert_eq!(
+        *after.sensor_statuses.get(sensor),
+        SensorStatus {
+            state: SensorState::Ready,
+            processing_error_count: 2,
+            last_processing_error: Some(SensorErrorCode::InvalidData),
+            ..*before.sensor_statuses.get(sensor)
+        }
+    );
+    assert_eq!(
+        store
+            .snapshot(ts(121))
+            .measurements
+            .scd4x
+            .unwrap()
+            .co2
+            .state,
+        MS::Stale
+    );
+
+    store.apply(scd4x(22.8, 130));
+    let recovered = store.snapshot(ts(130));
+    let status = recovered.sensor_statuses.get(sensor);
+    assert_eq!(status.last_processing_error, None);
+    assert_eq!(status.processing_error_count, 2);
 }
 
 #[test]
@@ -562,7 +614,13 @@ fn type_sizes_stay_bounded() {
     assert!(size_of::<SensorEvent>() <= 48);
     let bme680 = size_of::<Option<Bme680Measurements>>();
     let status = size_of::<SensorStatus>();
+    // A second error counter and code can add up to 8 bytes per status
+    // including alignment padding.
+    let processing_errors = 8 * SensorKind::COUNT;
     assert!(size_of::<Measurements>() <= 576 + bme680);
-    assert!(size_of::<MeasurementsSnapshot>() <= 768 + bme680 + status);
-    assert!(size_of::<MeasurementStore>() <= 800 + bme680 + status + size_of::<FreshnessPolicy>());
+    assert!(size_of::<MeasurementsSnapshot>() <= 768 + bme680 + status + processing_errors);
+    assert!(
+        size_of::<MeasurementStore>()
+            <= 800 + bme680 + status + size_of::<FreshnessPolicy>() + processing_errors
+    );
 }
