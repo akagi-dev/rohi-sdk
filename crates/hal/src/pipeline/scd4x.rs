@@ -136,6 +136,8 @@ impl Processor for Scd4xValidation {
 }
 
 /// Removes a constant temperature offset and keeps the humidity consistent.
+///
+/// Use after [`Scd4xValidation`] so only valid raw measurements are compensated.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scd4xCompensation {
     offset_c: f32,

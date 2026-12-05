@@ -496,7 +496,7 @@ pub enum SensorEvent {
         stage: SensorErrorStage,
         /// Error code.
         error: SensorErrorCode,
-        /// Time of the error.
+        /// Time the failure was reported, not the sample's acquisition time.
         timestamp: MonotonicTimestamp,
     },
 }
