@@ -79,9 +79,113 @@ fn empty_store_has_no_sensors() {
     let snap = MeasurementStore::new().snapshot(ts(0));
     assert_eq!(snap.measurements, Measurements::new());
     assert_eq!(snap.generated_at, ts(0));
+    assert_eq!(snap.sensor_statuses.inventory(), 0);
+    assert_eq!(snap.sensor_statuses.expected().count(), 0);
     for status in snap.sensor_statuses.iter() {
         assert_eq!(status.state, SensorState::NotDetected);
     }
+}
+
+#[test]
+fn static_inventory_starts_not_detected_without_events() {
+    const STORE: MeasurementStore = MeasurementStore::with_inventory(&[
+        SensorKind::Scd4x,
+        SensorKind::Bme680,
+        SensorKind::Scd4x,
+    ]);
+    let snap = STORE.snapshot(ts(0));
+    assert_eq!(snap.measurements, Measurements::new());
+    assert_eq!(snap.sensor_statuses.inventory(), 0b1000_0010);
+    assert_eq!(snap.sensor_statuses.expected().count(), 2);
+    for status in snap.sensor_statuses.expected() {
+        assert_eq!(*status, SensorStatus::new(status.kind));
+    }
+    assert!(!snap.sensor_statuses.expects(SensorKind::Bmx280));
+}
+
+#[test]
+fn successful_measurements_do_not_change_inventory() {
+    let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
+    store.apply(scd4x(22.0, 100));
+    store.apply(bme280(21.0, 101));
+    let snap = store.snapshot(ts(101));
+    assert_eq!(snap.sensor_statuses.inventory(), 0b10);
+    assert!(snap.sensor_statuses.expects(SensorKind::Scd4x));
+    assert!(!snap.sensor_statuses.expects(SensorKind::Bmx280));
+    assert_eq!(
+        snap.measurements.bmx280.unwrap().temperature.value,
+        Some(Celsius(21.0))
+    );
+    assert_eq!(
+        snap.sensor_statuses.get(SensorKind::Bmx280).state,
+        SensorState::Ready
+    );
+}
+
+#[test]
+fn unconfigured_state_and_error_events_preserve_inventory_and_diagnostics() {
+    let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
+    store.apply(state(SensorKind::Bme680, SensorState::Initializing, 100));
+    let snap = store.snapshot(ts(100));
+    assert_eq!(snap.sensor_statuses.inventory(), 0b10);
+    assert_eq!(
+        snap.sensor_statuses.get(SensorKind::Bme680).state,
+        SensorState::Initializing
+    );
+    store.apply(error(SensorKind::Bme680, SensorErrorCode::Timeout, 101));
+    store.apply(SensorEvent::Error {
+        sensor: SensorKind::Bme680,
+        stage: SensorErrorStage::Processing,
+        error: SensorErrorCode::InvalidData,
+        timestamp: ts(102),
+    });
+    let snap = store.snapshot(ts(102));
+    assert_eq!(snap.sensor_statuses.inventory(), 0b10);
+    assert!(!snap.sensor_statuses.expects(SensorKind::Bme680));
+    let status = snap.sensor_statuses.get(SensorKind::Bme680);
+    assert_eq!(status.state, SensorState::Error);
+    assert_eq!(status.error_count, 1);
+    assert_eq!(status.last_error, Some(SensorErrorCode::Timeout));
+    assert_eq!(status.processing_error_count, 1);
+    assert_eq!(
+        status.last_processing_error,
+        Some(SensorErrorCode::InvalidData)
+    );
+    assert_eq!(
+        snap.measurements.bme680.unwrap().temperature.state,
+        MS::Error
+    );
+}
+
+#[test]
+fn lifecycle_and_recovery_preserve_configured_membership() {
+    let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
+    for phase in [
+        SensorState::Initializing,
+        SensorState::WarmingUp,
+        SensorState::Ready,
+        SensorState::Degraded,
+        SensorState::Error,
+        SensorState::NotDetected,
+    ] {
+        store.apply(state(SensorKind::Scd4x, phase, 100));
+        let snap = store.snapshot(ts(100));
+        assert_eq!(snap.sensor_statuses.inventory(), 0b10);
+        assert_eq!(snap.sensor_statuses.expected().count(), 1);
+        assert_eq!(snap.sensor_statuses.get(SensorKind::Scd4x).state, phase);
+    }
+    store.apply(error(SensorKind::Scd4x, SensorErrorCode::Timeout, 101));
+    store.apply(scd4x(22.0, 102));
+    let snap = store.snapshot(ts(102));
+    assert_eq!(snap.sensor_statuses.inventory(), 0b10);
+    let status = snap.sensor_statuses.get(SensorKind::Scd4x);
+    assert_eq!(status.state, SensorState::Ready);
+    assert_eq!(status.last_error, None);
+    assert_eq!(status.error_count, 1);
+    assert_eq!(
+        snap.measurements.scd4x.unwrap().temperature.state,
+        MS::Valid
+    );
 }
 
 #[test]

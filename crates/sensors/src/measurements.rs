@@ -47,7 +47,7 @@
 //!     Pascal, SensorErrorCode, SensorErrorStage, SensorEvent, SensorKind, Bmx280Update,
 //! };
 //!
-//! let mut store = MeasurementStore::new();
+//! let mut store = MeasurementStore::with_inventory(&[SensorKind::Bmx280]);
 //! let at = MonotonicTimestamp::from_millis(0);
 //! store.apply(SensorEvent::Measurements(MeasurementUpdate::Bmx280(
 //!     Bmx280Update::bmp280(Celsius(20.0), Pascal(101_300.0), at),

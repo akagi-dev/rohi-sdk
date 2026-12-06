@@ -90,7 +90,7 @@ pub async fn run<C: Clock>(
     configure: impl FnOnce(&mut MeasurementStore),
     after_snapshot: fn(),
 ) -> ! {
-    let mut store = MeasurementStore::new();
+    let mut store = MeasurementStore::with_inventory(crate::config::SENSOR_INVENTORY);
     configure(&mut store);
     let mut ticker = Ticker::every(SNAPSHOT_INTERVAL);
 

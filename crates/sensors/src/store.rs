@@ -56,7 +56,7 @@ use rohi_time::MonotonicTimestamp;
 /// };
 ///
 /// let at = |ms| MonotonicTimestamp::from_millis(ms);
-/// let mut store = MeasurementStore::new();
+/// let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
 ///
 /// store.apply(SensorEvent::StateChanged {
 ///     sensor: SensorKind::Scd4x,
@@ -100,8 +100,19 @@ impl Default for MeasurementStore {
 }
 
 impl MeasurementStore {
-    /// Create an empty store: no sensor is detected.
+    /// Creates a store with an empty expected inventory.
+    ///
+    /// Events still record observations, but never add expected sensors.
     pub const fn new() -> Self {
+        Self::with_inventory(&[])
+    }
+
+    /// Creates a store with the firmware's statically declared sensor inventory.
+    ///
+    /// Every expected sensor starts as [`SensorState::NotDetected`] without
+    /// measurements. Duplicate entries are harmless. Membership never changes
+    /// when events are applied; this is a declaration, not dynamic discovery.
+    pub const fn with_inventory(inventory: &[SensorKind]) -> Self {
         let mut policies = [FreshnessPolicy::new(0); SensorKind::COUNT];
         let mut i = 0;
         while i < SensorKind::COUNT {
@@ -110,7 +121,7 @@ impl MeasurementStore {
         }
         Self {
             measurements: Measurements::new(),
-            statuses: SensorStatuses::new(),
+            statuses: SensorStatuses::with_inventory(inventory),
             policies,
         }
     }
@@ -149,6 +160,8 @@ impl MeasurementStore {
     /// The last valid value and its time are never discarded by an error or
     /// a state change, only by `NotDetected`. A BME680 update with no gas
     /// resistance also clears that measurement's previous value and timestamp.
+    /// Events from unconfigured sensors retain the same measurement and
+    /// diagnostic behavior, but never change expected inventory membership.
     pub fn apply(&mut self, event: SensorEvent) {
         match event {
             SensorEvent::Measurements(update) => self.apply_update(update),

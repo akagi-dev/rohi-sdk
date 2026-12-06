@@ -81,6 +81,19 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+/// Sensors expected by this firmware, independent of runtime detection.
+#[cfg(any(not(feature = "std"), feature = "sensor-simulator"))]
+pub const SENSOR_INVENTORY: &[rohi_sdk::sensors::SensorKind] = &[
+    rohi_sdk::sensors::SensorKind::Bmx280,
+    rohi_sdk::sensors::SensorKind::Scd4x,
+    rohi_sdk::sensors::SensorKind::Sds011,
+    rohi_sdk::sensors::SensorKind::Microphone,
+];
+
+/// The host firmware without simulated sensors expects no sensors.
+#[cfg(all(feature = "std", not(feature = "sensor-simulator")))]
+pub const SENSOR_INVENTORY: &[rohi_sdk::sensors::SensorKind] = &[];
+
 use embassy_sync::channel::Channel;
 use embassy_sync::mutex::Mutex;
 use heapless::String;

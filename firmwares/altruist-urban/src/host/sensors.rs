@@ -22,7 +22,7 @@
 //! One task per sensor, as on the device: the real [`Runner`] drives a simulated
 //! driver of [`rohi_sdk::sim::sensors`] and reports to the same event bus and
 //! measurement store as the hardware drivers do. Without the feature no sensor
-//! task runs and the `sensors` service reports every sensor as not detected.
+//! task runs and the `sensors` service has an empty expected inventory.
 
 use embassy_executor::Spawner;
 use embassy_time::Delay;
