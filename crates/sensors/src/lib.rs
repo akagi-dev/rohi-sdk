@@ -47,7 +47,8 @@
 //! };
 //! use rohi_time::MonotonicTimestamp;
 //!
-//! let mut store = MeasurementStore::new();
+//! const SENSOR_INVENTORY: &[SensorKind] = &[SensorKind::Bmx280];
+//! let mut store = MeasurementStore::with_inventory(SENSOR_INVENTORY);
 //!
 //! // A BME280 observation taken one second after boot.
 //! let observed_at = MonotonicTimestamp::from_millis(1_000);
@@ -141,11 +142,14 @@
 //! takes a fresh snapshot with a one-second deadline. A missing store owner
 //! makes queries return `Unavailable` and status health `unknown`.
 //!
-//! Firmware calls [`MeasurementStore::expect_sensor`] before sensor tasks start.
+//! Firmware defines a compile-time `SENSOR_INVENTORY` and passes it to
+//! [`MeasurementStore::with_inventory`] when initializing its store.
 //! An expected sensor remains in [`SensorStatuses::expected`] even when absent
 //! or unable to initialize; an unconfigured sensor is not in that iterator.
-//! Events also register their sensor for existing callers. Registration never
-//! creates a measurement or implies detection.
+//! This static declaration never creates a measurement or implies detection.
+//! Events record measurements and diagnostics, including those of unconfigured
+//! sensors, but never change inventory membership. [`MeasurementStore::new`]
+//! uses an empty inventory; observing sensors is not dynamic discovery.
 //!
 //! Status field `inventory` is one byte: bit `SensorKind::index()` identifies
 //! each expected sensor. The read-only `runtime` action takes `sensor` (the

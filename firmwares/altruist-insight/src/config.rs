@@ -29,6 +29,12 @@ use rohi_sdk::service::{
 
 use crate::{RawMutex, logging};
 
+/// Sensors expected by Insight, independent of runtime detection.
+pub const SENSOR_INVENTORY: &[rohi_sdk::sensors::SensorKind] = &[
+    rohi_sdk::sensors::SensorKind::Scd4x,
+    rohi_sdk::sensors::SensorKind::Bme680,
+];
+
 enum State<S: ConfigStorage> {
     Ready(ConfigStore<S>),
     Failed(S),

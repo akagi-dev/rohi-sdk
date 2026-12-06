@@ -469,7 +469,7 @@ mod tests {
     }
 
     fn snapshot() -> MeasurementsSnapshot {
-        let mut store = MeasurementStore::new();
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Bmx280]);
         store.apply(SensorEvent::Measurements(MeasurementUpdate::Bmx280(
             Bmx280Update::bme280(
                 Celsius(21.5),
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn bme680_measurements_are_not_in_generic_status() {
-        let mut store = MeasurementStore::new();
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Bme680]);
         let update = |gas_resistance| {
             MeasurementUpdate::Bme680(Bme680Update {
                 temperature: Celsius(22.0),
@@ -544,7 +544,7 @@ mod tests {
                 IssueSeverity::Warning,
             ),
         ] {
-            let mut store = MeasurementStore::new();
+            let mut store = MeasurementStore::with_inventory(&[SensorKind::Bme680]);
             store.apply(SensorEvent::StateChanged {
                 sensor: SensorKind::Bme680,
                 state,
@@ -644,8 +644,7 @@ mod tests {
         let runtime = MeasurementService::<NoopRawMutex>::new();
         let service = SensorsService(runtime.handle());
         let actions = (&service,);
-        let mut store = MeasurementStore::new();
-        store.expect_sensor(SensorKind::Scd4x);
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
         let at = MonotonicTimestamp::from_millis(100);
         assert_eq!(summary(&store.snapshot(at)).health, ServiceHealth::Error);
         assert!(store.snapshot(at).measurements.scd4x.is_none());
@@ -752,8 +751,7 @@ mod tests {
         let service = SensorsService(runtime.handle());
         let actions = (&service,);
         let at = MonotonicTimestamp::from_millis(100);
-        let mut store = MeasurementStore::new();
-        store.expect_sensor(SensorKind::Bme680);
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Bme680]);
         for gas_resistance in [None, Some(Ohms(1234.0))] {
             store.apply(SensorEvent::Measurements(MeasurementUpdate::Bme680(
                 Bme680Update {
@@ -808,8 +806,7 @@ mod tests {
             block_on(actions.invoke(SensorsService::<NoopRawMutex>::ID, 1, &[(1, Value::U64(0))])),
             Err(ActionError::Unavailable)
         );
-        let mut store = MeasurementStore::new();
-        store.expect_sensor(SensorKind::Bmx280);
+        let store = MeasurementStore::with_inventory(&[SensorKind::Bmx280]);
         let result = block_on(join(
             actions.invoke(SensorsService::<NoopRawMutex>::ID, 1, &[(1, Value::U64(0))]),
             async {

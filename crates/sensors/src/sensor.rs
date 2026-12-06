@@ -45,6 +45,8 @@
 //! store.apply(SensorEvent::Measurements(update));
 //! let snapshot = store.snapshot(MonotonicTimestamp::from_millis(10_500));
 //! assert_eq!(snapshot.sensor_statuses.get(SensorKind::Scd4x).state, SensorState::Ready);
+//! // `new()` has empty inventory; observations do not declare expected sensors.
+//! assert_eq!(snapshot.sensor_statuses.inventory(), 0);
 //! ```
 
 use crate::units::{
@@ -224,18 +226,25 @@ impl Default for SensorStatuses {
 }
 
 impl SensorStatuses {
-    /// All sensors are not detected.
+    /// Creates undetected statuses with an empty expected inventory.
     pub const fn new() -> Self {
+        Self::with_inventory(&[])
+    }
+
+    pub(crate) const fn with_inventory(inventory: &[SensorKind]) -> Self {
         let mut statuses = [SensorStatus::new(SensorKind::Bmx280); SensorKind::COUNT];
         let mut i = 0;
         while i < SensorKind::COUNT {
             statuses[i] = SensorStatus::new(SensorKind::ALL[i]);
             i += 1;
         }
-        Self {
-            statuses,
-            expected: 0,
+        let mut expected = 0;
+        let mut i = 0;
+        while i < inventory.len() {
+            expected |= 1 << inventory[i].index();
+            i += 1;
         }
+        Self { statuses, expected }
     }
 
     /// Status of a sensor.
@@ -245,10 +254,6 @@ impl SensorStatuses {
 
     pub(crate) fn get_mut(&mut self, sensor: SensorKind) -> &mut SensorStatus {
         &mut self.statuses[sensor.index()]
-    }
-
-    pub(crate) fn expect(&mut self, sensor: SensorKind) {
-        self.expected |= 1 << sensor.index();
     }
 
     /// Inventory bitset in stable [`SensorKind::index`] order.
