@@ -29,7 +29,7 @@ use rohi_service::{
     Action, ActionAccess, ActionDescriptor, ActionError, ActionOutput, EnumDescriptor, EnumVariant,
     FIRST_SERVICE_ISSUE, FieldDescriptor, Issue, IssueDescriptor, IssueSeverity, MAX_ISSUES,
     ResultFormat, Service, ServiceHealth, ServiceSummary, Status, StatusWriter, Unit, Value,
-    ValueKind, WriteError,
+    ValueKind, WriteError, isolated,
 };
 
 use crate::measurements::{Measurement, MeasurementsSnapshot};
@@ -398,7 +398,8 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
     const ESSENTIAL: bool = false;
 
     async fn summary(&self) -> ServiceSummary {
-        match self.snapshot().await {
+        // Keep snapshot polling out of the observer's shared stack frame.
+        match isolated(self.snapshot()).await {
             Ok(snapshot) => summary(&snapshot),
             // The measurement owner did not answer.
             Err(e) => {
@@ -409,7 +410,7 @@ impl<M: RawMutex> Status for SensorsService<'_, M> {
     }
 
     async fn issues(&self, out: &mut Vec<Issue, MAX_ISSUES>) {
-        let snapshot = match self.snapshot().await {
+        let snapshot = match isolated(self.snapshot()).await {
             Ok(snapshot) => snapshot,
             Err(e) => {
                 warn_unavailable("issues", e);
