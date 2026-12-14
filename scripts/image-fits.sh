@@ -16,7 +16,7 @@ firmware="${2:-altruist-urban}"
 case $firmware-$chip in
     altruist-urban-esp32c3) triple=riscv32imc-unknown-none-elf; profile=firmware; flash=4mb
         table="$root/firmwares/altruist-urban/partitions-esp32c3.csv" ;;
-    altruist-urban-esp32c6) triple=riscv32imac-unknown-none-elf; profile=release; flash=8mb
+    altruist-urban-esp32c6) triple=riscv32imac-unknown-none-elf; profile=firmware; flash=8mb
         table="$root/firmwares/altruist-urban/partitions-esp32c6.csv" ;;
     altruist-insight-esp32c6) triple=riscv32imac-unknown-none-elf; profile=firmware; flash=8mb
         table="$root/firmwares/altruist-insight/partitions.csv" ;;
