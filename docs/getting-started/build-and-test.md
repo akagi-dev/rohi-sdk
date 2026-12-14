@@ -48,6 +48,9 @@ These are also the local ESP32-C6 validation commands; the existing Urban aliase
 `flash-insight` selects the Insight binary and its own partition table, overriding the shared C6 target runner.
 Do not flash Insight using a bare `cargo run --target …`: the default C6 runner selects Urban's partition table.
 
+The [Nightly pre-release](https://github.com/akagi-dev/rohi-sdk/releases/tag/nightly) also carries an unsigned merged
+Insight image, `altruist-insight-esp32c6.bin`, with a short flashing guide in the release notes; it is not hardware-verified.
+
 ### Board and flash layout
 
 The firmware uses the Insight HAL, not Urban GPIO assignments. The pinned
