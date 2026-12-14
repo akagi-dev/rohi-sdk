@@ -67,6 +67,9 @@ Do not flash Insight using a bare `cargo run --target …`: the default C6 runne
 The Robonomics encoder for Insight carries BME680 temperature, humidity and pressure, SCD41 CO₂, temperature and
 humidity, and the location. BME680 gas resistance has no protocol message and is not published.
 
+The [Nightly pre-release](https://github.com/akagi-dev/rohi-sdk/releases/tag/nightly) also carries an unsigned merged
+Insight image, `altruist-insight-esp32c6.bin`, with a short flashing guide in the release notes; it is not hardware-verified.
+
 ### Board and flash layout
 
 The firmware uses the Insight HAL, not Urban GPIO assignments. The pinned

@@ -109,7 +109,7 @@ std-ws = ["std"]
 no-ws = []
 # ROHI control over a BlueZ BLE peripheral (Linux).
 std-ble = ["std", "rohi-sdk/host-ble"]
-# Simulated BMx280, SCD4x, SDS011 and noise sensors and scenarios.
+# Simulated BMx280, SDS011 and noise sensors and scenarios.
 sensor-simulator = ["std", "rohi-sdk/sim-sensors"]
 # Deliberate panics for the hardware checklist of the crash records, chosen with
 # `ROHI_CRASH_AT` at build time. Never in a production image.

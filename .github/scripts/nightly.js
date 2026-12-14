@@ -2,8 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const images = ['altruist-urban-esp32c3.bin', 'altruist-urban-esp32c6.bin'];
-const names = [...images, 'SHA256SUMS', 'manifest.json'];
+const devices = [
+  { firmware: 'altruist-urban', title: 'Altruist Urban', target: 'esp32c3', chip: 'ESP32-C3' },
+  { firmware: 'altruist-urban', title: 'Altruist Urban', target: 'esp32c6', chip: 'ESP32-C6' },
+  { firmware: 'altruist-insight', title: 'Altruist Insight', target: 'esp32c6', chip: 'ESP32-C6' },
+].map(device => ({ ...device, filename: `${device.firmware}-${device.target}.bin` }));
+const names = [...devices.map(device => device.filename), 'SHA256SUMS', 'manifest.json'];
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 const marker = '<!-- nightly-publication:';
 const stagingTag = 'nightly-staging';
@@ -79,19 +83,39 @@ async function shouldBuild(github, context) {
 }
 
 function packageFiles(directory, sha, timestamp, runUrl) {
-  const artifacts = images.map(filename => {
+  const artifacts = devices.map(({ firmware, target, filename }) => {
     const data = fs.readFileSync(path.join(directory, filename));
     if (!data.length) throw new Error(`Empty firmware image: ${filename}`);
-    return {
-      target: filename.includes('esp32c3') ? 'esp32c3' : 'esp32c6',
-      filename, size: data.length, sha256: digest(data),
-    };
+    return { firmware, target, filename, size: data.length, sha256: digest(data) };
   });
   const checksums = artifacts.map(a => `${a.sha256}  ${a.filename}\n`).join('');
   const manifest = { commit: sha, built_at: timestamp, workflow_run: runUrl, artifacts };
   fs.writeFileSync(path.join(directory, 'SHA256SUMS'), checksums);
   fs.writeFileSync(path.join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return Object.fromEntries(names.map(name => [name, digest(fs.readFileSync(path.join(directory, name)))]));
+}
+
+function releaseBody({ sha, timestamp, runUrl, commitUrl, artifacts }) {
+  const kib = size => `${(size / 1024).toFixed(0)} KiB`;
+  const rows = devices.map(device => {
+    const artifact = artifacts.find(item => item.filename === device.filename);
+    return `| ${device.title} | ${device.chip} | \`${device.filename}\` | ${kib(artifact.size)} | \`${artifact.sha256.slice(0, 12)}\` |`;
+  });
+  return [
+    '> **Unsigned development build.** Not signed and not an OTA-compatible artifact (see #29). No hardware verification is implied.',
+    '', '## Images', '',
+    '| Device | Chip | File | Size | SHA-256 |', '| --- | --- | --- | --- | --- |', ...rows,
+    '', 'Each image is a merged flash image (bootloader, partition table and application) for its own device and chip.',
+    '', '## Flashing', '',
+    '1. Download the image for your device and chip, plus `SHA256SUMS`.',
+    '2. Verify it: `sha256sum -c --ignore-missing SHA256SUMS`.',
+    '3. Connect the board over USB and write the image at address `0x0` with [espflash](https://github.com/esp-rs/espflash): `espflash write-bin 0x0 <file>.bin`.',
+    '4. Watch the log: `espflash monitor`.',
+    '', '> [!WARNING]', '> Flashing overwrites the whole flash layout, including existing configuration, identity and logs. Images are not interchangeable between devices or chips.',
+    '', '## Build', '',
+    `- Commit: [\`${sha.slice(0, 12)}\`](${commitUrl})`, `- Built at (UTC): ${timestamp}`, `- Workflow run: ${runUrl}`,
+    '- Details: `manifest.json` records sizes and SHA-256 digests.',
+  ].join('\n');
 }
 
 async function publish(github, context, directory) {
@@ -101,13 +125,11 @@ async function publish(github, context, directory) {
   const timestamp = new Date().toISOString();
   const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
   const digests = packageFiles(directory, context.sha, timestamp, runUrl);
-  const body = [
-    'Unsigned development build; not signed and not an OTA-compatible artifact. See #29.',
-    '', `Source commit: ${context.sha}`, `Built at (UTC): ${timestamp}`,
-    `Workflow run: ${runUrl}`, 'Targets: ESP32-C3, ESP32-C6',
-    '', 'Merged flash images start at address `0x0` and include the bootloader and partition table.',
-    'Flashing may overwrite existing device data. Verify the chip and partition layout before flashing.',
-  ].join('\n');
+  const { artifacts } = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+  const body = releaseBody({
+    sha: context.sha, timestamp, runUrl, artifacts,
+    commitUrl: `${context.serverUrl}/${repo.owner}/${repo.repo}/commit/${context.sha}`,
+  });
 
   let release = current.release;
   if (release) {
@@ -170,4 +192,4 @@ async function publish(github, context, directory) {
   }
 }
 
-module.exports = { shouldBuild, publish, packageFiles, isComplete };
+module.exports = { shouldBuild, publish, packageFiles, releaseBody, isComplete };

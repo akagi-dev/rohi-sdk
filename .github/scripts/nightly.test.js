@@ -76,8 +76,8 @@ function fixture() {
 function images(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nightly-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const chip of ['esp32c3', 'esp32c6']) {
-    fs.writeFileSync(path.join(dir, `altruist-urban-${chip}.bin`), `image ${chip}`);
+  for (const name of ['altruist-urban-esp32c3', 'altruist-urban-esp32c6', 'altruist-insight-esp32c6']) {
+    fs.writeFileSync(path.join(dir, `${name}.bin`), `image ${name}`);
   }
   return dir;
 }
@@ -96,16 +96,24 @@ test('publication replaces assets, records hashes, and skips only complete relea
   assert.equal(state.release.target_commitish, 'master');
   assert.deepEqual(state.calls.slice(0, 2), ['draft', 'delete']);
   assert.equal(state.calls.at(-1), 'publish');
-  assert.equal(state.assets.length, 4);
+  assert.equal(state.assets.length, 5);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
   assert.equal(manifest.commit, sha);
-  assert.deepEqual(manifest.artifacts.map(a => a.target), ['esp32c3', 'esp32c6']);
+  assert.deepEqual(manifest.artifacts.map(a => [a.firmware, a.target]), [
+    ['altruist-urban', 'esp32c3'], ['altruist-urban', 'esp32c6'], ['altruist-insight', 'esp32c6'],
+  ]);
   for (const artifact of manifest.artifacts) {
     const data = fs.readFileSync(path.join(dir, artifact.filename));
     assert.equal(artifact.size, data.length);
     assert.equal(artifact.sha256, hash(data));
   }
   assert.equal(await nightly.shouldBuild(api, context), false);
+  const body = state.release.body;
+  for (const artifact of manifest.artifacts) assert.ok(body.includes(`| \`${artifact.filename}\` |`));
+  assert.ok(body.includes('espflash write-bin 0x0'));
+  assert.ok(body.includes('sha256sum -c --ignore-missing SHA256SUMS'));
+  assert.ok(body.includes(`https://github.com/owner/repo/commit/${sha}`));
+  assert.ok(body.includes('https://github.com/owner/repo/actions/runs/123'));
   state.assets[0].digest = `sha256:${'0'.repeat(64)}`;
   assert.equal(await nightly.shouldBuild(api, context), true);
   state.release.draft = true;
@@ -202,6 +210,19 @@ test('master advancing during upload leaves the release as a retryable draft', a
   assert.equal(state.release.draft, true);
   assert.equal(state.tag, old);
   assert.equal(state.calls.includes('publish'), false);
+});
+
+test('the release body lists every image and a flashing guide', () => {
+  const artifacts = ['altruist-urban-esp32c3', 'altruist-urban-esp32c6', 'altruist-insight-esp32c6'].map(name => ({
+    filename: `${name}.bin`, size: 2048, sha256: 'ab'.repeat(32),
+  }));
+  const body = nightly.releaseBody({
+    sha, timestamp: '2026-01-01T00:00:00.000Z', runUrl: 'run-url', commitUrl: 'commit-url', artifacts,
+  });
+  assert.equal(body.match(/^\| (Altruist Urban|Altruist Insight) \|/gm).length, 3);
+  assert.ok(body.includes('| Altruist Insight | ESP32-C6 | `altruist-insight-esp32c6.bin` | 2 KiB | `abababababab` |'));
+  assert.ok(body.includes('## Flashing'));
+  assert.ok(!body.includes('nightly-publication'));
 });
 
 test('missing or empty images fail before changing the release', async t => {

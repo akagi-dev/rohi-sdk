@@ -45,7 +45,7 @@ async fn without_the_simulator_no_sensor_is_reported_as_working() {
     assert_eq!(health, ServiceHealth::Unknown);
 
     // Commands that need simulated sensors are refused, not silently ignored.
-    let reply = sim.manage("set co2 1500");
+    let reply = sim.manage("set pm25 15");
     assert!(reply.starts_with("error:"), "{reply}");
     assert!(reply.contains("sensor simulation"), "{reply}");
     // The rest of the management interface works.

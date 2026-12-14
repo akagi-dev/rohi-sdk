@@ -509,7 +509,6 @@ pub fn configure_store(stale_after_ms: Option<u64>) -> impl FnOnce(&mut Measurem
         if let Some(ms) = stale_after_ms {
             for kind in [
                 SensorKind::Bmx280,
-                SensorKind::Scd4x,
                 SensorKind::Sds011,
                 SensorKind::Microphone,
             ] {

@@ -32,6 +32,8 @@
   - [Action](build/action.md)
     - [Action result formats](build/action-results.md)
 - [Control protocol](build/control-protocol.md)
+- [Sensors pipeline](build/sensors-pipeline.md)
+  - [Write a processor](build/write-a-processor.md)
 - [Create & customize](build/create-and-customize.md)
   - [Customize firmware with AI](build/customize-with-ai.md)
   - [Add a sensor](guides/add-sensor.md)

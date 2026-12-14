@@ -43,7 +43,7 @@
 //! the [`Runtime`] peripherals (timer group 0 and the software interrupt of
 //! `esp-rtos`, the Wi-Fi and Bluetooth radios, the flash).
 //! [`AltruistUrban::new`] configures the buses without talking to any sensor
-//! and returns the configured I2C bus (BMx280 and SCD4x), the SDS011 UART
+//! and returns the configured I2C bus (BMx280), the SDS011 UART
 //! ([`SDS011_BAUD_RATE`], 9600 baud) and the I2S microphone, ready to be
 //! handed to the sensor drivers.
 //!
@@ -160,7 +160,7 @@ pub enum Error {
 /// Created once by [`AltruistUrban::new`]; the fields are moved into the sensor
 /// tasks (see `firmwares/altruist-urban/src/esp/sensors.rs`).
 pub struct AltruistUrban {
-    /// I2C bus of BMx280 and SCD4x.
+    /// I2C bus of BMx280.
     pub i2c: I2c<'static, Async>,
     /// UART of the SDS011.
     pub sds011_uart: Uart<'static, Async>,

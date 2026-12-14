@@ -1,8 +1,8 @@
 name: Nightly firmware
 
 on:
-  schedule:
-    - cron: '0 3 * * *'
+  push:
+    branches: ["master"]
   workflow_dispatch:
 
 permissions:
@@ -38,14 +38,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - chip: esp32c3
+          - firmware: altruist-urban
+            chip: esp32c3
+            build: build-esp32c3
             target: riscv32imc-unknown-none-elf
             profile: firmware
             flash: 4mb
-          - chip: esp32c6
+            partitions: firmwares/altruist-urban/partitions-esp32c3.csv
+          - firmware: altruist-urban
+            chip: esp32c6
+            build: build-esp32c6
             target: riscv32imac-unknown-none-elf
             profile: release
             flash: 8mb
+            partitions: firmwares/altruist-urban/partitions-esp32c6.csv
+          - firmware: altruist-insight
+            chip: esp32c6
+            build: build-insight
+            target: riscv32imac-unknown-none-elf
+            profile: firmware
+            flash: 8mb
+            partitions: firmwares/altruist-insight/partitions.csv
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,25 +73,26 @@ jobs:
           components: rust-src
       - uses: Swatinem/rust-cache@v2
         with:
-          key: nightly-${{ matrix.chip }}
+          key: nightly-${{ matrix.firmware }}-${{ matrix.chip }}
       - uses: taiki-e/install-action@v2
         with:
           tool: espflash
       - name: Build and validate
         run: |
-          cargo build-${{ matrix.chip }}
-          scripts/image-fits.sh ${{ matrix.chip }}
+          image=nightly/${{ matrix.firmware }}-${{ matrix.chip }}.bin
+          cargo ${{ matrix.build }}
+          scripts/image-fits.sh ${{ matrix.chip }} ${{ matrix.firmware }}
           mkdir -p nightly
           espflash save-image --chip ${{ matrix.chip }} --flash-size ${{ matrix.flash }} \
-            --partition-table firmwares/altruist-urban/partitions-${{ matrix.chip }}.csv \
+            --partition-table ${{ matrix.partitions }} \
             --merge --skip-padding \
-            target/${{ matrix.target }}/${{ matrix.profile }}/altruist-urban-firmware \
-            nightly/altruist-urban-${{ matrix.chip }}.bin
-          test -s nightly/altruist-urban-${{ matrix.chip }}.bin
+            target/${{ matrix.target }}/${{ matrix.profile }}/${{ matrix.firmware }}-firmware \
+            "$image"
+          test -s "$image"
       - uses: actions/upload-artifact@v4
         with:
-          name: nightly-${{ matrix.chip }}
-          path: nightly/altruist-urban-${{ matrix.chip }}.bin
+          name: nightly-${{ matrix.firmware }}-${{ matrix.chip }}
+          path: nightly/${{ matrix.firmware }}-${{ matrix.chip }}.bin
           if-no-files-found: error
 
   publish:

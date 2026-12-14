@@ -85,7 +85,6 @@ use core::sync::atomic::{AtomicU32, Ordering};
 #[cfg(any(not(feature = "std"), feature = "sensor-simulator"))]
 pub const SENSOR_INVENTORY: &[rohi_sdk::sensors::SensorKind] = &[
     rohi_sdk::sensors::SensorKind::Bmx280,
-    rohi_sdk::sensors::SensorKind::Scd4x,
     rohi_sdk::sensors::SensorKind::Sds011,
     rohi_sdk::sensors::SensorKind::Microphone,
 ];

@@ -58,7 +58,6 @@ frame is not a bound on a complete call chain.
 | `noise_task` | 2,024 | 2,024 | 0 |
 | `ntp_task` | 1,696 | 1,696 | 0 |
 | `reboot_task` | 72 | 72 | 0 |
-| `scd4x_task` | 1,056 | 1,056 | 0 |
 | `sds011_task` | 712 | 712 | 0 |
 | `store_task` | 864 | 864 | 0 |
 | `wifi_task` | 840 | 840 | 0 |

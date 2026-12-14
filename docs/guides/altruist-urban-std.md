@@ -43,7 +43,7 @@ control dispatcher, identity, time and the telemetry profiles, the connectivity 
 | `std` | build and run on a host OS; the binary `altruist-urban`; the development-management interface |
 | `std-ws` | control over WebSocket; requires `std` (implied) |
 | `std-ble` | control over a BlueZ BLE peripheral; requires `std` (implied), Linux only |
-| `sensor-simulator` | simulated BMx280, SCD4x, SDS011 and noise sensors and scenarios; requires `std` (implied) |
+| `sensor-simulator` | simulated BMx280, SDS011 and noise sensors and scenarios; requires `std` (implied) |
 | `esp32c3`, `esp32c6` | the hardware targets; **cannot** be combined with `std` |
 
 `std-ws`, `std-ble` and `sensor-simulator` are independent: any subset builds. Combinations of the platforms are
@@ -173,12 +173,11 @@ separate from the persistent device configuration. Three are checked in under `c
 temperature = 22.5      # °C
 humidity = 45.0         # %
 pressure = 1013.0       # hPa
-co2 = 600               # ppm
 pm25 = 8                # µg/m³
 pm10 = 12
 noise = 42              # dB
 interval = "1s"         # time between measurements
-warm_up = { scd4x = "5s" }
+warm_up = { sds011 = "5s" }
 
 [freshness]
 stale_after = "10s"     # measurements older than this are stale
@@ -189,15 +188,15 @@ networks = ["ROHI-LAB", { ssid = "Office", rssi = -60, security = "wpa2", passwo
 [[events]]
 at = "30s"              # uptime of the device
 action = "set"
-sensor = "co2"
-value = 1200
+sensor = "pm25"
+value = 15
 
 [[events]]
 at = "60s"
 command = "fail sds011"
 ```
 
-The default device has the sensors BMx280, SCD4x, SDS011 and the noise microphone, and the networks `ROHI-LAB`, `Office`
+The default device has the sensors BMx280, SDS011 and the noise microphone, and the networks `ROHI-LAB`, `Office`
 and `Guest`. Values reach the control plane through the normal measurement runtime; nothing writes a snapshot directly,
 so a simulated change is visible through ordinary control operations. With `--seed N` the same scenario, seed and
 configuration produce the same simulated sequence.
@@ -209,12 +208,12 @@ is not part of `rohi-control-proto` and only concerns the simulation. Ordinary d
 control transport.
 
 ```bash
-printf 'set co2 1200\nfail scd4x\nstatus\n' | nc -N 127.0.0.1 9301
+printf 'set pm25 15\nfail sds011\nstatus\n' | nc -N 127.0.0.1 9301
 ```
 
 | Command | Effect |
 |---------|--------|
-| `set <value> <number>` | change `temperature`, `humidity`, `pressure` (hPa), `co2`, `pm25`, `pm10`, `noise` (needs `sensor-simulator`) |
+| `set <value> <number>` | change `temperature`, `humidity`, `pressure` (hPa), `pm25`, `pm10`, `noise` (needs `sensor-simulator`) |
 | `fail <sensor> [unavailable\|init\|read\|timeout\|nodata]`, `recover <sensor>` | sensor faults; `nodata` is a warm-up or a stale measurement (needs `sensor-simulator`) |
 | `network down`, `network up` | all access points disappear or return |
 | `ap <ssid> down\|up\|rssi <dBm>` | one access point |

@@ -57,12 +57,6 @@ fn log_snapshot(snapshot: &MeasurementsSnapshot) {
             bmx.humidity.map(|h| h.value)
         );
     }
-    if let Some(scd) = &m.scd4x {
-        info!(
-            "scd4x: CO2 {:?}, T {:?}, RH {:?}",
-            scd.co2.value, scd.temperature.value, scd.humidity.value
-        );
-    }
     if let Some(sds) = &m.sds011 {
         info!(
             "sds011: PM2.5 {:?}, PM10 {:?}",
