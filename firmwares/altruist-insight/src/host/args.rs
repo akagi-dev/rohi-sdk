@@ -149,9 +149,8 @@ pub struct Args {
     #[arg(long, value_name = "FILE")]
     pub scenario: Option<PathBuf>,
 
-    /// Seed of every random sequence of the simulation: sensor jitter and the
-    /// nonces of the encrypted telemetry sections and envelopes. The same scenario, seed and
-    /// configuration produce the same simulated sequence.
+    /// Seed of the simulation's random sequences, such as sensor jitter.
+    /// Cryptographic nonces always use operating-system randomness.
     #[arg(long, value_name = "SEED")]
     pub seed: Option<u64>,
 

@@ -712,7 +712,7 @@ where
                             publish_section(runtime, id, Some(&blob), false);
                             Outcome::Done
                         }
-                        Err(error) => Outcome::Failed(ServiceError::Store(erase(error))),
+                        Err(error) => self.mutation_failure(runtime, id, error),
                     }
                 }
                 Command::Remove(id) => match store.remove_raw(id) {
@@ -720,13 +720,72 @@ where
                         publish_section(runtime, id, None, false);
                         Outcome::Done
                     }
-                    Err(error) => Outcome::Failed(ServiceError::Store(erase(error))),
+                    Err(error) => self.mutation_failure(runtime, id, error),
                 },
                 // Answered above.
                 Command::FormatStorage | Command::FactoryReset => {
                     Outcome::Failed(ServiceError::Protocol)
                 }
             },
+        }
+    }
+
+    fn mutation_failure(
+        &mut self,
+        runtime: &ConfigRuntime,
+        id: SectionId,
+        error: ConfigError<S::Error>,
+    ) -> Outcome {
+        let recover = matches!(
+            error,
+            ConfigError::Storage(_) | ConfigError::VerifyFailed | ConfigError::CorruptStorage(_)
+        );
+        let error = erase(error);
+        if recover {
+            self.recover_section(runtime, id);
+        }
+        Outcome::Failed(ServiceError::Store(error))
+    }
+
+    fn recover_section(&mut self, runtime: &ConfigRuntime, id: SectionId) {
+        let taken = core::mem::replace(
+            self,
+            Self::Unavailable {
+                reason: Unavailable::Partition("being reopened"),
+                storage: None,
+            },
+        );
+        let Self::Ready(store) = taken else {
+            *self = taken;
+            return;
+        };
+        *self = Self::open(store.into_storage());
+        if let Self::Ready(store) = self {
+            let mut blob = Blob::empty();
+            match store.read_raw(id, &mut blob.bytes) {
+                Ok(Some(info)) => {
+                    blob.version = info.version;
+                    blob.len = info.length;
+                    publish_section(runtime, id, Some(&blob), false);
+                }
+                Ok(None) => publish_section(runtime, id, None, false),
+                Err(error) => {
+                    let reason = Unavailable::Open(erase(error));
+                    let taken = core::mem::replace(
+                        self,
+                        Self::Unavailable {
+                            reason: reason.clone(),
+                            storage: None,
+                        },
+                    );
+                    if let Self::Ready(store) = taken {
+                        *self = Self::Unavailable {
+                            reason,
+                            storage: Some(store.into_storage()),
+                        };
+                    }
+                }
+            }
         }
     }
 
@@ -972,4 +1031,131 @@ crate::firmware_configs! {
 crate::firmware_configs! {
     managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding;
     private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+    use core::sync::atomic::{AtomicU8, Ordering};
+    use rohi_sdk::config::{COMMIT_WORD, MemoryError, MemoryStorage, Override, encode_to_slice};
+    use rohi_sdk::logging::{LoggingConfig, LoggingOverrides};
+    use std::sync::Arc;
+
+    struct FaultStorage {
+        inner: MemoryStorage<8192>,
+        fault: Arc<AtomicU8>,
+    }
+
+    impl ConfigStorage for FaultStorage {
+        type Error = MemoryError;
+        const ERASE_SIZE: usize = 4096;
+        const WRITE_SIZE: usize = 4;
+
+        fn capacity(&self) -> usize {
+            self.inner.capacity()
+        }
+
+        fn read(&mut self, offset: usize, output: &mut [u8]) -> Result<(), Self::Error> {
+            if self.fault.load(Ordering::SeqCst) == 4 {
+                return Err(MemoryError::Injected);
+            }
+            self.inner.read(offset, output)
+        }
+
+        fn write(&mut self, offset: usize, data: &[u8]) -> Result<(), Self::Error> {
+            let fault = self.fault.load(Ordering::SeqCst);
+            if data == COMMIT_WORD.to_le_bytes() && fault == 1 {
+                self.fault.store(0, Ordering::SeqCst);
+                return Err(MemoryError::Injected);
+            }
+            self.inner.write(offset, data)?;
+            if data == COMMIT_WORD.to_le_bytes() && (fault == 2 || fault == 3) {
+                self.fault
+                    .store(if fault == 3 { 4 } else { 0 }, Ordering::SeqCst);
+                return Err(MemoryError::Injected);
+            }
+            Ok(())
+        }
+
+        fn erase(&mut self, offset: usize, len: usize) -> Result<(), Self::Error> {
+            self.inner.erase(offset, len)
+        }
+    }
+
+    static PUBLISHED: AtomicU32 = AtomicU32::new(0);
+
+    fn record_logging(config: LoggingConfig) {
+        PUBLISHED.store(config.flush_interval_ms, Ordering::SeqCst);
+    }
+
+    fn logging_command(flush_interval_ms: u32) -> Command {
+        let value = LoggingOverrides {
+            flush_interval_ms: Override::Value(flush_interval_ms),
+            ..Default::default()
+        };
+        let mut blob = Blob::empty();
+        blob.version = LoggingOverrides::VERSION;
+        blob.len = encode_to_slice(&value, &mut blob.bytes).unwrap();
+        Command::Set {
+            id: LoggingOverrides::ID,
+            blob,
+        }
+    }
+
+    #[test]
+    fn failed_commits_reopen_and_publish_only_the_committed_value() {
+        let fault = Arc::new(AtomicU8::new(0));
+        let mut owner = ConfigOwner::open(FaultStorage {
+            inner: MemoryStorage::new(),
+            fault: fault.clone(),
+        });
+        let runtime = ConfigRuntime::new(crate::net::handle(), record_logging);
+
+        assert!(matches!(
+            owner.handle(logging_command(20_000), &runtime),
+            Outcome::Done
+        ));
+        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 20_000);
+
+        fault.store(1, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(logging_command(30_000), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 20_000);
+
+        fault.store(2, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(logging_command(30_000), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 30_000);
+
+        fault.store(2, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(Command::Remove(LoggingOverrides::ID), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert_eq!(
+            PUBLISHED.load(Ordering::SeqCst),
+            LoggingBinding::firmware_only().flush_interval_ms
+        );
+
+        fault.store(3, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(logging_command(40_000), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert!(matches!(
+            owner,
+            ConfigOwner::Unavailable {
+                storage: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            PUBLISHED.load(Ordering::SeqCst),
+            LoggingBinding::firmware_only().flush_interval_ms
+        );
+    }
 }

@@ -59,9 +59,17 @@ static I2C_BUS: StaticCell<SharedI2cBus> = StaticCell::new();
 /// delays the other one.
 pub fn start(spawner: Spawner, board: AltruistInsight) {
     let i2c_bus = I2C_BUS.init(Mutex::new(board.i2c));
-    crate::tasks::spawn(spawner, "scd4x_task", scd4x_task(i2c_handle(i2c_bus)));
-    crate::tasks::spawn(spawner, "bme680_task", bme680_task(i2c_handle(i2c_bus)));
-    info!(target: "sensors", "Sensor tasks started");
+    let scd4x = scd4x_task(i2c_handle(i2c_bus));
+    if scd4x.is_err() {
+        crate::tasks::sensor_unavailable(SensorKind::Scd4x);
+    }
+    crate::tasks::spawn(spawner, "scd4x_task", scd4x);
+    let bme680 = bme680_task(i2c_handle(i2c_bus));
+    if bme680.is_err() {
+        crate::tasks::sensor_unavailable(SensorKind::Bme680);
+    }
+    crate::tasks::spawn(spawner, "bme680_task", bme680);
+    info!(target: "sensors", "Sensor tasks initialized");
 }
 
 fn esp_reporter(

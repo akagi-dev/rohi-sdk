@@ -34,13 +34,10 @@
 //!  └── control tasks ............ same Controller over WebSocket and/or BLE
 //! ```
 
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher as _;
 #[cfg(feature = "std-ws")]
 use std::net::Ipv4Addr;
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::process::ExitCode;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use embassy_executor::{Executor, Spawner};
@@ -82,52 +79,9 @@ const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
 /// The name of the device when neither the command line nor the scenario say.
 const DEFAULT_NAME: &str = "insight-std";
 
-/// Entropy for the nonces of the telemetry packets.
-///
-/// Without a seed it comes from the randomness of the host; with `--seed` it
-/// is a reproducible sequence. One sequence serves the publisher and the
-/// export, so a nonce is never repeated.
-enum Sequence {
-    Host(RandomState, u64),
-    Seeded(u64),
-}
-
-static SEQUENCE: Mutex<Option<Sequence>> = Mutex::new(None);
-
-/// Chooses the source of the nonces; call once before the telemetry runs.
-pub fn init_entropy(seed: Option<u64>) {
-    if let Ok(mut sequence) = SEQUENCE.lock() {
-        *sequence = Some(match seed {
-            Some(seed) => Sequence::Seeded(seed.max(1)),
-            None => Sequence::Host(RandomState::new(), 0),
-        });
-    }
-}
-
-/// [`crate::connectivity::EntropyFn`] of the host platform.
+/// Fills telemetry and control entropy from the operating system, failing closed.
 pub fn host_entropy(dst: &mut [u8]) -> bool {
-    let Ok(mut guard) = SEQUENCE.lock() else {
-        return false;
-    };
-    let Some(sequence) = guard.as_mut() else {
-        return false;
-    };
-    for chunk in dst.chunks_mut(8) {
-        let word = match sequence {
-            Sequence::Host(random, counter) => {
-                *counter += 1;
-                random.hash_one(*counter)
-            }
-            Sequence::Seeded(state) => {
-                *state ^= *state >> 12;
-                *state ^= *state << 25;
-                *state ^= *state >> 27;
-                state.wrapping_mul(0x2545_F491_4F6C_DD1D)
-            }
-        };
-        chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
-    }
-    true
+    os_entropy(dst)
 }
 
 static IP: StaticCell<HostIp> = StaticCell::new();
@@ -251,7 +205,6 @@ fn prepare(args: Args) -> Result<Prepared, StartupError> {
         .or_else(|| scenario.device_name.clone())
         .unwrap_or_else(|| DEFAULT_NAME.to_owned());
     world::init(&scenario, args.seed, name);
-    init_entropy(args.seed);
     Ok(Prepared {
         args,
         scenario,
@@ -552,5 +505,17 @@ pub fn main() -> ExitCode {
             eprintln!("altruist-insight: {error}");
             error.exit_code()
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #[test]
+    fn host_entropy_is_available_without_a_simulation_seed() {
+        let mut first = [0; 32];
+        let mut second = [0; 32];
+        assert!(super::host_entropy(&mut first));
+        assert!(super::host_entropy(&mut second));
+        assert_ne!(first, second);
     }
 }
