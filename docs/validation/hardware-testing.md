@@ -21,7 +21,8 @@ $EXAMPLE --bin example-all-sensors
 $EXAMPLE --bin example-config        # configuration persistence self-test
 ```
 
-(ESP32-C6: `--features esp32c6 --target riscv32imac-unknown-none-elf`.)
+(ESP32-C6: `--features esp32c6 --target riscv32imac-unknown-none-elf`.) Urban has no SCD4x;
+`example-scd4x` requires a separately connected sensor.
 
 ## Sensors
 

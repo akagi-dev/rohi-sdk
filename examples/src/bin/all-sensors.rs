@@ -33,7 +33,7 @@
 //! Combined hardware test: runs every supported sensor concurrently and prints their events.
 
 use altruist_urban::esp::sensors::{SharedI2cBus, i2c_handle};
-use altruist_urban::esp::sensors::{bmx280_task, noise_task, scd4x_task, sds011_task};
+use altruist_urban::esp::sensors::{bmx280_task, noise_task, sds011_task};
 use embassy_sync::mutex::Mutex;
 use esp_backtrace as _;
 use rohi_examples::{print_events_task, run};
@@ -48,7 +48,6 @@ fn main() -> ! {
         static I2C_BUS: StaticCell<SharedI2cBus> = StaticCell::new();
         let i2c_bus = I2C_BUS.init(Mutex::new(board.i2c));
         altruist_urban::tasks::spawn(spawner, "bmx280_task", bmx280_task(i2c_handle(i2c_bus)));
-        altruist_urban::tasks::spawn(spawner, "scd4x_task", scd4x_task(i2c_handle(i2c_bus)));
         altruist_urban::tasks::spawn(spawner, "sds011_task", sds011_task(board.sds011_uart));
         altruist_urban::tasks::spawn(spawner, "noise_task", noise_task(board.microphone));
     })

@@ -16,7 +16,7 @@ The Altruist board has one example per supported sensor in
 | `example-scd4x`        | SCD40 / SCD41 CO₂, temperature, humidity |
 | `example-sds011`       | SDS011 particulate matter (PM2.5 / PM10) |
 | `example-noise`        | I²S microphone noise level               |
-| `example-all-sensors`  | All of the above, concurrently           |
+| `example-all-sensors`  | Urban sensors, concurrently              |
 | `example-config`       | configuration persistence self-test      |
 
 Check in the [support matrix](../support/matrix.md) that your board carries the sensor: the Altruist Urban has an
