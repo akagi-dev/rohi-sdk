@@ -4319,6 +4319,7 @@ dependencies = [
  "altruist-urban",
  "embassy-executor",
  "embassy-sync 0.8.0",
+ "embassy-time",
  "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",

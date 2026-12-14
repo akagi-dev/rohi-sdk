@@ -53,6 +53,7 @@ embassy-executor = { workspace = true }
 embassy-sync = { workspace = true }
 static_cell = { workspace = true }
 log = { workspace = true }
+embassy-time.workspace = true
 
 [features]
 # Exactly one chip feature must be selected, see the firmware package.

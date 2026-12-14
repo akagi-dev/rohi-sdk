@@ -31,11 +31,12 @@
 
 //! Shared setup of the hardware examples.
 //!
-//! Every example starts the sensor tasks of the Altruist Urban firmware it
-//! demonstrates and prints the typed [`SensorEvent`]s they publish.
+//! The examples start sensor tasks and print the typed [`SensorEvent`]s they publish.
 
+use altruist_urban::esp::sensors::I2cHandle;
 use altruist_urban::tasks::EVENTS;
 use embassy_executor::Spawner;
+use embassy_time::Delay;
 use esp_hal::Async;
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c::master::I2c;
@@ -45,7 +46,11 @@ use esp_rtos::embassy::Executor;
 use log::{error, info};
 use rohi_sdk::esp::hal::I2sMicrophone;
 use rohi_sdk::esp::hal::board::altruist_urban::{AltruistUrban, Hardware};
-use rohi_sdk::sensors::SensorEvent;
+use rohi_sdk::hal::pipeline::scd4x::{Scd4xPipelineConfig, scd4x_pipeline};
+use rohi_sdk::hal::runtime::{Runner, RunnerConfig};
+use rohi_sdk::hal::sensors::scd4x;
+use rohi_sdk::sensors::{SensorEvent, SensorKind};
+use rohi_sdk::time::EmbassyClock;
 use static_cell::StaticCell;
 
 static EXECUTOR: StaticCell<Executor> = StaticCell::new();
@@ -95,6 +100,21 @@ pub fn run(init: impl FnOnce(Spawner, Board)) -> ! {
     EXECUTOR
         .init(Executor::new())
         .run(|spawner| init(spawner, board))
+}
+
+/// Runs an SCD4x sensor on the shared I2C bus and publishes its events.
+#[embassy_executor::task]
+pub async fn scd4x_task(i2c: I2cHandle) {
+    let driver = scd4x::Scd4x::new(i2c, Delay);
+    Runner::new(
+        driver,
+        scd4x_pipeline(Scd4xPipelineConfig::DEFAULT),
+        altruist_urban::tasks::reporter(SensorKind::Scd4x, EmbassyClock),
+        Delay,
+        RunnerConfig::DEFAULT,
+    )
+    .run()
+    .await
 }
 
 /// Print every sensor event: measurements, state changes and errors.

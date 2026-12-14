@@ -32,13 +32,13 @@
 
 //! Altruist Insight SCD41 bring-up using the portable SCD4x driver.
 
-use altruist_urban::esp::sensors::{SharedI2cBus, i2c_handle, scd4x_task};
+use altruist_urban::esp::sensors::{SharedI2cBus, i2c_handle};
 use embassy_sync::mutex::Mutex;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::timer::timg::TimerGroup;
 use esp_rtos::embassy::Executor;
-use rohi_examples::print_events_task;
+use rohi_examples::{print_events_task, scd4x_task};
 use rohi_sdk::esp::hal::board::altruist_insight::{AltruistInsight, Hardware};
 use static_cell::StaticCell;
 
