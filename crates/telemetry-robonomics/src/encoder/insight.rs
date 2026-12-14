@@ -14,6 +14,8 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 //
+///////////////////////////////////////////////////////////////////////////////
+
 //! Maps observations to the sensors of `device.v1.Insight`.
 //!
 //! The same rules as for `device.v1.Urban` apply: only what the protocol can say

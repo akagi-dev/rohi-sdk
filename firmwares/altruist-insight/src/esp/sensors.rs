@@ -14,6 +14,8 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 //
+///////////////////////////////////////////////////////////////////////////////
+
 //! One task per sensor. The BME680 and SCD41 share one I2C bus, so a long
 //! operation of one sensor never blocks the other sensor task.
 
