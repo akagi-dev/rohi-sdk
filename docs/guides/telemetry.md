@@ -70,10 +70,12 @@ measurements. `all` never includes the position: `location` must be named. Names
   capacities of the Altruist Urban firmware (the storage is sized for them, a stored table over capacity is refused, not
   truncated, and the `connectivity` status schema has exactly two route slots, with the fields of each slot in the flat status as
   `route0_*` and `route1_*`). Endpoints are up to 64 bytes, checked with the schemes the build supports before they are stored, all within
-  the 1 KiB persistent section of each service. What the Robonomics format cannot encode (the SCD4x, for example) is not in
-  the catalog and is rejected, never published under another name.
+  the 1 KiB persistent section of each service. What the packet format of the device cannot encode is rejected when a profile is edited, never published under
+  another name: the Urban payload rejects the SCD4x and the BME680, the Insight payload (`device.v1.Insight`: BME680 temperature, humidity and
+  pressure, SCD41 CO2, temperature and humidity, location) rejects the BMx280, the SDS011 and the microphone.
 
 Reference: [`rohi-telemetry`](https://docs.rs/rohi-telemetry),
 [`rohi-telemetry-robonomics`](https://docs.rs/rohi-telemetry-robonomics) and
 [`rohi-connectivity`](https://docs.rs/rohi-connectivity). The wiring of Altruist Urban is in
-`firmwares/altruist-urban/src/{telemetry,connectivity}.rs`.
+`firmwares/altruist-urban/src/{telemetry,connectivity}.rs`, that of the Altruist Insight Wall in
+`firmwares/altruist-insight/src/{telemetry,connectivity}.rs`.

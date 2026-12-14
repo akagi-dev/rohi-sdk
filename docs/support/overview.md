@@ -50,9 +50,9 @@ another project's firmware targets it) and `not-integrated` (SDK pieces may exis
 
 These answers come from the matrix at the time of writing; the [matrix](matrix.md) is authoritative.
 
-**Does ROHI support Altruist Insight?** The headless `altruist-insight` firmware targets ESP32-C6 with SCD41 sensing
-open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are not implemented. Hardware operation has not
-been verified. See [build and connection instructions](../getting-started/build-and-test.md#altruist-insight-headless-esp32-c6).
+**Does ROHI support Altruist Insight?** The headless `altruist-insight` firmware targets ESP32-C6 with SCD41 and BME680 sensing,
+BLE and WebSocket Control, Wi-Fi/IP, NTP, persistent logging and Robonomics telemetry (also as a host process). Display support is not implemented. Hardware operation has not
+been verified. See [build and connection instructions](../getting-started/build-and-test.md#altruist-insight-wall-headless-esp32-c6-and-host).
 
 **Can I measure CO₂ with Altruist Urban?** Not on the stock board: the Urban has no SCD4x. The ROHI Urban firmware
 starts the SCD4x driver, so a sensor on the I²C bus might work, but upstream does not document how to attach one and it is

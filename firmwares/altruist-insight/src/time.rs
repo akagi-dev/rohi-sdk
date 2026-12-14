@@ -16,72 +16,128 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! The wall clock synchronized from the SDK's default NTP servers.
+//! Time service of the Altruist Insight: synchronized wall-clock time.
+//!
+//! ```text
+//! network ready -> NtpTimeSource -> Synchronizer (time::run) -> TimeService
+//!                                                                  |
+//!                       control plane, future logging/datalog ----+  now()
+//! ```
+//!
+//! The service starts unsynchronized and nothing waits for it: sensing, the
+//! control plane and Wi-Fi run without wall-clock time. [`run`] samples
+//! NTP in the background once the network is ready and keeps resynchronizing;
+//! failures are retried with bounded backoff and only recorded in the status.
+//! The servers are the `time` configuration section (the public servers,
+//! the firmware overrides and the stored overrides) and follow its changes, see
+//! [`publish`].
+//! Components read the time through [`service`] and never touch NTP.
+//!
+//! Wall-clock time may step when a new sample corrects it; durations and
+//! deadlines use the monotonic clock. NTP is unauthenticated, so the time is
+//! not input for security decisions.
 
+use embassy_futures::select::{Either, select};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::Delay;
+use log::{info, warn};
 use rohi_sdk::net::{IpBackend, NetworkHandle};
-use rohi_sdk::ntp::{NtpConfig, NtpTimeSource};
-use rohi_sdk::service::{
-    EnumDescriptor, FieldDescriptor, Issue, IssueDescriptor, MAX_ISSUES, Service, ServiceSummary,
-    Status, StatusWriter, WriteError,
-};
-use rohi_sdk::time::{EmbassyClock, SyncSchedule, Synchronizer, TimeConfig, TimeService, UnixTime};
+use rohi_sdk::ntp::{NtpConfig, NtpServersConfig, NtpTimeSource};
+use rohi_sdk::service::Config;
+use rohi_sdk::time::EmbassyClock;
+use rohi_sdk::time::{SyncSchedule, Synchronizer, TimeConfig, TimeService, UnixTime};
 
-use crate::RawMutex;
+use crate::bindings::{Binding, TimeBinding};
+use crate::tasks::RawMutex;
+
+/// The firmware's time service.
+pub type Time = TimeService<EmbassyClock, CriticalSectionRawMutex>;
+
+/// `BUILD_TIMESTAMP` (Unix seconds), set by `build.rs`. A device cannot be running
+/// before its firmware was built, so no earlier time is plausible; it is also
+/// the NTP era pivot until the first synchronization.
+const BUILD_TIME: UnixTime = UnixTime::from_secs(parse_secs(env!("BUILD_TIMESTAMP")));
+
+// A host without a clock yields 0 in `build.rs`; refuse to build a firmware whose
+// plausibility window would exclude the present.
+const _: () = assert!(
+    BUILD_TIME.as_secs() >= 1_767_225_600,
+    "the build time must be 2026-01-01 or later"
+);
 
 const fn parse_secs(text: &str) -> u64 {
     let bytes = text.as_bytes();
-    let mut value = 0;
+    let mut value = 0u64;
     let mut index = 0;
     while index < bytes.len() {
-        assert!(bytes[index].is_ascii_digit());
+        assert!(bytes[index].is_ascii_digit(), "invalid build time");
         value = value * 10 + (bytes[index] - b'0') as u64;
         index += 1;
     }
     value
 }
 
-const BUILD_TIME: UnixTime = UnixTime::from_secs(parse_secs(env!("BUILD_TIMESTAMP")));
-const _: () = assert!(BUILD_TIME.as_secs() >= 1_767_225_600);
+/// Acceptance and staleness policy: plausible from the build time on, stale
+/// after `DEFAULT_STALE_AFTER` (six hours, several missed hourly resyncs).
+const CONFIG: TimeConfig = TimeConfig::new(BUILD_TIME);
 
-/// Shared clock, initially unsynchronized.
-pub static TIME: TimeService<EmbassyClock, RawMutex> =
-    TimeService::new(EmbassyClock, TimeConfig::new(BUILD_TIME));
+pub(crate) static TIME: Time = TimeService::new(EmbassyClock, CONFIG);
 
-type Inner = TimeService<EmbassyClock, RawMutex>;
-
-/// Status view of the shared clock.
-pub struct TimeStatus;
-
-impl Service for TimeStatus {
-    const ID: u32 = <Inner as Service>::ID;
-    const NAME: &'static str = <Inner as Service>::NAME;
+/// The time service for consumers: `service().now()` is `None` until the first
+/// valid sample.
+pub fn service() -> &'static Time {
+    &TIME
 }
 
-impl Status for TimeStatus {
-    const VERSION: u16 = <Inner as Status>::VERSION;
-    const STATUS_SCHEMA: &'static [FieldDescriptor] = <Inner as Status>::STATUS_SCHEMA;
-    const ENUMS: &'static [EnumDescriptor] = <Inner as Status>::ENUMS;
-    const ISSUES: &'static [IssueDescriptor] = <Inner as Status>::ISSUES;
-    const ESSENTIAL: bool = <Inner as Status>::ESSENTIAL;
+/// Servers the next synchronization rounds use, see [`publish`].
+static UPDATES: Signal<RawMutex, NtpServersConfig> = Signal::new();
 
-    async fn summary(&self) -> ServiceSummary {
-        Status::summary(&TIME).await
-    }
+/// Hands the effective `NtpServersConfig` (the defaults, the firmware
+/// overrides and the committed user overrides) to the running
+/// [`run`]. Synchronous, so the configuration owner can call it in the
+/// commit step; only the latest value matters.
+pub fn publish(servers: NtpServersConfig) {
+    UPDATES.signal(servers);
+}
 
-    async fn issues(&self, out: &mut heapless::Vec<Issue, MAX_ISSUES>) {
-        Status::issues(&TIME, out).await
-    }
-
-    async fn status(&self, out: &mut impl StatusWriter) -> Result<(), WriteError> {
-        Status::status(&TIME, out).await
+/// The effective servers, or the firmware policy over the defaults when they
+/// are unusable.
+fn resolve(servers: NtpServersConfig) -> NtpServersConfig {
+    if servers.validate().is_ok() {
+        servers
+    } else {
+        warn!("Time: NTP servers are invalid, using the default servers");
+        TimeBinding::firmware_only()
     }
 }
 
-/// Synchronizes the clock in the background, retrying failures with backoff.
+/// Keeps the time service synchronized over NTP; never returns. The platform
+/// runs it in its NTP task.
+///
+/// Waits for the network without counting failures, then samples hourly
+/// ([`SyncSchedule::DEFAULT`]); after a failure it backs off from 15 s up to
+/// 10 minutes. Uses one UDP socket per exchange.
+///
+/// The servers come from the `time` configuration section. Every commit or
+/// removal of it restarts the synchronization with the new servers, which
+/// samples at once.
 pub async fn run<I: IpBackend>(network: NetworkHandle<'static, I>) -> ! {
-    let source = NtpTimeSource::new(network, Delay, NtpConfig::default(), || TIME.pivot());
-    Synchronizer::new(&TIME, source, Delay, SyncSchedule::DEFAULT)
-        .run()
-        .await
+    // Published by the configuration owner at boot, like after every commit.
+    let mut servers = resolve(UPDATES.wait().await);
+    loop {
+        let published = {
+            let hosts = servers.servers();
+            info!("Time: NTP servers {:?}", hosts.as_slice());
+            let source =
+                NtpTimeSource::new(network, Delay, NtpConfig::new(&hosts), || TIME.pivot());
+            let mut synchronizer = Synchronizer::new(&TIME, source, Delay, SyncSchedule::DEFAULT);
+            match select(synchronizer.run(), UPDATES.wait()).await {
+                Either::First(never) => match never {},
+                Either::Second(published) => published,
+            }
+        };
+        info!("Time: NTP servers changed");
+        servers = resolve(published);
+    }
 }

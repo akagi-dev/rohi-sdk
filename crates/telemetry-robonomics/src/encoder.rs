@@ -174,16 +174,16 @@ fn sensor_of<const N: usize, const SRC: usize>(
     })
 }
 
-fn scaled(value: f32, scale: f32) -> Option<f32> {
+pub(crate) fn scaled(value: f32, scale: f32) -> Option<f32> {
     value.is_finite().then(|| libm::roundf(value * scale))
 }
 
-fn centi_celsius(celsius: f32) -> Option<i32> {
+pub(crate) fn centi_celsius(celsius: f32) -> Option<i32> {
     let v = scaled(celsius, 100.0)?;
     (v.abs() <= 2_000_000.0).then_some(v as i32)
 }
 
-fn centi_percent(percent: f32) -> Option<u32> {
+pub(crate) fn centi_percent(percent: f32) -> Option<u32> {
     // A relative humidity outside 0-100 % is a sensor fault, not a value to
     // bring into range: it is omitted.
     if !(0.0..=100.0).contains(&percent) {
@@ -193,15 +193,17 @@ fn centi_percent(percent: f32) -> Option<u32> {
     Some(v as u32)
 }
 
-fn deci(value: f32) -> Option<u32> {
+pub(crate) fn deci(value: f32) -> Option<u32> {
     let v = scaled(value, 10.0)?;
     (0.0..=u32::MAX as f32).contains(&v).then_some(v as u32)
 }
 
-fn whole(value: f32) -> Option<u32> {
+pub(crate) fn whole(value: f32) -> Option<u32> {
     let v = scaled(value, 1.0)?;
     (0.0..=u32::MAX as f32).contains(&v).then_some(v as u32)
 }
+
+pub mod insight;
 
 #[cfg(test)]
 mod tests;

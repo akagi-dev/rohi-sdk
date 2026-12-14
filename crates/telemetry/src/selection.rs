@@ -260,8 +260,8 @@ mod tests {
             Selection::NONE.with(SDS011_PM10).validate(&supported),
             Ok(())
         );
-        // 18 is reserved, 200 is unknown.
-        for bit in [18, 200] {
+        // 21 is reserved, 200 is unknown.
+        for bit in [21, 200] {
             assert_eq!(
                 Selection::NONE
                     .with(MeasurementId(bit))

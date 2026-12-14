@@ -16,7 +16,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-//! Simulated sensors: the BMx280, SCD4x, SDS011 and noise drivers over the
+//! Simulated sensors: the BMx280, BME680, SCD4x, SDS011 and noise drivers over the
 //! [`World`](crate::world::World).
 //!
 //! The drivers implement the same [`SensorDriver`] trait as the real ones and
@@ -41,15 +41,18 @@ use rohi_hal::pipeline::scd4x::{Scd4xPipeline, Scd4xPipelineConfig, scd4x_pipeli
 use rohi_hal::pipeline::{IdentityPipeline, MeasurementPipeline};
 use rohi_hal::runtime::{DriverError, RunnerConfig, SensorDriver};
 use rohi_sensors::{
-    Bmx280Update, Celsius, Decibels, MeasurementUpdate, MicrogramsPerCubicMeter, NoiseUpdate,
-    Pascal, Ppm, RelativeHumidity, Scd4xUpdate, Sds011Update, SensorErrorCode, SensorKind,
-    TimestampedSample,
+    Bme680Update, Bmx280Update, Celsius, Decibels, MeasurementUpdate, MicrogramsPerCubicMeter,
+    NoiseUpdate, Ohms, Pascal, Ppm, RelativeHumidity, Scd4xUpdate, Sds011Update, SensorErrorCode,
+    SensorKind, TimestampedSample,
 };
 use rohi_time::Clock;
 use rohi_time::MonotonicTimestamp;
 
 use crate::command::{Sensor, SensorFault};
 use crate::world::{Values, world};
+
+/// The gas resistance a simulated BME680 reports; the world has no air quality model.
+const GAS_RESISTANCE_OHMS: f32 = 120_000.0;
 
 /// How long a read that times out takes.
 const TIMEOUT_MS: u64 = 500;
@@ -251,6 +254,35 @@ impl Observe for Noise {
     }
 }
 
+pub struct Bme680;
+
+impl Observe for Bme680 {
+    const SENSOR: Sensor = Sensor::Bme680;
+    const KIND: SensorKind = SensorKind::Bme680;
+    const WARMS_UP: bool = false;
+
+    type Sample = Bme680Update;
+    type Pipeline = IdentityPipeline<Bme680Update>;
+
+    fn pipeline() -> Self::Pipeline {
+        IdentityPipeline::new()
+    }
+
+    fn observe(
+        values: &Values,
+        jitter: &mut impl FnMut(f32) -> f32,
+        at: MonotonicTimestamp,
+    ) -> Self::Sample {
+        Bme680Update {
+            temperature: Celsius(jitter(values.temperature)),
+            humidity: RelativeHumidity(jitter(values.humidity)),
+            pressure: Pascal(jitter(values.pressure) * 100.0),
+            gas_resistance: Some(Ohms(jitter(GAS_RESISTANCE_OHMS))),
+            timestamp: at,
+        }
+    }
+}
+
 /// A simulated driver of the sensor `O`.
 pub struct SimDriver<O> {
     jitter: Jitter,
@@ -344,6 +376,20 @@ mod tests {
                 .iter()
                 .all(|value| (90.0..=110.0).contains(value))
         );
+    }
+
+    #[test]
+    fn a_bme680_reports_the_world_in_pascal_and_a_gas_resistance() {
+        let values = Values::default();
+        let sample = Bme680::observe(
+            &values,
+            &mut |value| value,
+            MonotonicTimestamp::from_millis(5),
+        );
+        assert_eq!(sample.temperature, Celsius(values.temperature));
+        assert_eq!(sample.pressure, Pascal(values.pressure * 100.0));
+        assert_eq!(sample.gas_resistance, Some(Ohms(GAS_RESISTANCE_OHMS)));
+        assert_eq!(Bme680::KIND, SensorKind::Bme680);
     }
 
     #[test]

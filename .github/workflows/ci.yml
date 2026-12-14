@@ -154,7 +154,7 @@ jobs:
         if: matrix.chip == 'esp32c6'
         run: |
           cargo check-insight
-          cargo clippy -p altruist-insight --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf -- -D warnings
+          cargo clippy -p altruist-insight --target riscv32imac-unknown-none-elf -- -D warnings
       - name: Check examples
         run: cargo check -p rohi-examples --no-default-features --features ${{ matrix.chip }} --target ${{ matrix.target }} 
       - name: Check the Meshtastic UART backend
@@ -196,13 +196,13 @@ jobs:
           if-no-files-found: error
 
   insight:
-    name: Altruist Insight (ESP32-C6)
+    name: Altruist Insight Wall (host and ESP32-C6)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libdbus-1-dev pkg-config
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
@@ -213,12 +213,21 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: insight-esp32c6
+      # The default features select the ESP32-C6 platform, so the host platform opts out of them.
       - name: Test portable services
-        run: cargo test -p altruist-insight
+        run: cargo test -p altruist-insight --no-default-features --features insight-wall
+      - name: Test the host platform
+        run: cargo test -p altruist-insight --no-default-features --features insight-wall,std
+      - name: Test the host platform with WebSocket and simulated sensors
+        run: cargo test -p altruist-insight --no-default-features --features insight-wall,std,std-ws,sensor-simulator
+      - name: Check the host platform with BLE
+        run: cargo check -p altruist-insight --no-default-features --features insight-wall,std,std-ws,std-ble,sensor-simulator --all-targets
+      - name: Clippy host
+        run: cargo clippy -p altruist-insight --all-targets --no-default-features --features insight-wall,std,std-ws,sensor-simulator -- -D warnings
       - name: Check firmware
         run: cargo check-insight
       - name: Clippy firmware
-        run: cargo clippy -p altruist-insight --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf -- -D warnings
+        run: cargo clippy -p altruist-insight --target riscv32imac-unknown-none-elf -- -D warnings
       - name: Build firmware
         run: cargo build-insight
 

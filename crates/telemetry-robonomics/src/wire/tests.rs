@@ -252,3 +252,104 @@ fn preimage_is_sensor_id_nonce_message() {
         Err(EncodeError::BufferTooSmall)
     );
 }
+
+#[test]
+fn the_insight_limits_are_the_worst_case_of_the_compiled_capabilities() {
+    use crate::wire::crypto_v1::Encrypted;
+    use crate::wire::sensor_v1::{BME680, GPS, SCD41};
+
+    assert_eq!(
+        crate::encoder::insight::supported().bits().count(),
+        limits::MAX_SENSORS_PER_MESSAGE - 1
+    );
+    let entry = |sensor: usize| 2 + 2 + sensor;
+    let sensors = entry(GPS::MAX_SIZE.unwrap())
+        + 3 * entry(BME680::MAX_SIZE.unwrap())
+        + 3 * entry(SCD41::MAX_SIZE.unwrap());
+    assert_eq!(sensors, limits::INSIGHT_MAX_PRIVATE_PLAINTEXT_LEN);
+
+    let ciphertext = limits::INSIGHT_MAX_PRIVATE_PLAINTEXT_LEN + 16;
+    let encrypted = 2
+        + (2 + 9)
+        + (2 + 32)
+        + (2 + limits::NONCE_XCHACHA_LEN)
+        + (1 + varint(ciphertext) + ciphertext);
+    assert_eq!(encrypted, limits::INSIGHT_MAX_ENCRYPTED_LEN);
+    assert!(Encrypted::MAX_SIZE.unwrap() >= encrypted);
+
+    let insight = sensors + limits::MAX_PRIVATE_SECTIONS * (1 + varint(encrypted) + encrypted);
+    let message = (2 + Meta::MAX_SIZE.unwrap()) + (1 + varint(insight) + insight);
+    assert_eq!(message, limits::INSIGHT_MAX_MESSAGE_LEN);
+    let envelope = (2 + limits::ED25519_KEY_LEN)
+        + (2 + limits::NONCE_LEN)
+        + (1 + varint(message) + message)
+        + (2 + limits::ED25519_SIGNATURE_LEN);
+    assert_eq!(envelope, limits::INSIGHT_MAX_ENVELOPE_LEN);
+}
+
+#[test]
+fn the_largest_insight_message_of_the_compiled_capabilities_is_exactly_the_limit() {
+    use crate::wire::device_v1::{
+        EncryptedInsight, Insight, InsightSensor, InsightSensor_::Sensor,
+    };
+    use crate::wire::sensor_v1::{BME680, BME680_, CO2, GPS, Humidity, Pressure, SCD41, SCD41_};
+
+    let sensor = |sensor| InsightSensor {
+        sensor: Some(sensor),
+    };
+    let bme = |measurement| {
+        sensor(Sensor::Bme680(BME680 {
+            measurement: Some(measurement),
+        }))
+    };
+    let scd = |measurement| {
+        sensor(Sensor::Scd41(SCD41 {
+            measurement: Some(measurement),
+        }))
+    };
+    let mut insight = Insight::default();
+    for entry in [
+        sensor(Sensor::Gps(GPS {
+            lat: -179.999_999_999_9,
+            lon: -179.999_999_999_9,
+            height_m: -8_848.123_456_789,
+        })),
+        bme(BME680_::Measurement::Temperature(Temperature {
+            centi_celsius: i32::MIN,
+        })),
+        bme(BME680_::Measurement::Humidity(Humidity {
+            centi_percent: u32::MAX,
+        })),
+        bme(BME680_::Measurement::Pressure(Pressure {
+            deci_pascal: u32::MAX,
+        })),
+        scd(SCD41_::Measurement::Co2(CO2 { ppm: u32::MAX })),
+        scd(SCD41_::Measurement::Temperature(Temperature {
+            centi_celsius: i32::MIN,
+        })),
+        scd(SCD41_::Measurement::Humidity(Humidity {
+            centi_percent: u32::MAX,
+        })),
+    ] {
+        insight.public.push(entry).unwrap();
+    }
+    let section = EncryptedInsight {
+        sensors: insight.public.clone(),
+    };
+    assert_eq!(
+        section.compute_size(),
+        limits::INSIGHT_MAX_PRIVATE_PLAINTEXT_LEN
+    );
+
+    let mut private = heapless::Vec::<u8, { limits::INSIGHT_MAX_ENCRYPTED_LEN }>::new();
+    private
+        .resize_default(limits::INSIGHT_MAX_ENCRYPTED_LEN)
+        .unwrap();
+    insight.private.push(private).unwrap();
+    let mut message = Message::default();
+    message.set_metadata(Meta {
+        timestamp: u64::MAX,
+    });
+    message.payload = Some(Message_::Payload::Insight(insight));
+    assert_eq!(message.compute_size(), limits::INSIGHT_MAX_MESSAGE_LEN);
+}

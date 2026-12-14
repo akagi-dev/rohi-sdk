@@ -21,6 +21,8 @@ mdbook build docs && mdbook test docs        # the book
 scripts/memcheck.sh images esp32c3 out && scripts/memcheck.sh analyze esp32c3 out   # task pools, main stack, frames; CI: job Memcheck
 scripts/measure.sh esp32c3 [lz4]   # image and static RAM sizes of a variant (flash, .text, .rodata, .data, .bss); see docs/validation/compact-firmware-report.md
 cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator   # Altruist Urban on std, see docs/guides/altruist-urban-std.md
+cargo test -p altruist-insight --no-default-features --features insight-wall,std,std-ws,sensor-simulator   # Insight Wall on the host (not a default member: the package defaults select ESP32-C6)
+cargo check-insight   # Insight Wall firmware (ESP32-C6, default features insight-wall + esp32c6)
 ```
 
 Never use `--all-features` or `--workspace`: `esp32c3` and `esp32c6` are mutually exclusive, and so are `std` and the ESP

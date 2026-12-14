@@ -21,7 +21,8 @@
 //!
 //! `rohi-telemetry-robonomics` implements [`rohi_telemetry::PacketFormat`]: it
 //! maps the public and private sections of a profile to the protocol's
-//! `device.v1.Urban` message, encrypts every private section to its recipient
+//! `device.v1.Urban` message (or, with [`RobonomicsFormat::insight`], the Altruist Insight
+//! `device.v1.Insight` message), encrypts every private section to its recipient
 //! and signs the complete `core.v1.Message` into a `crypto.v1.SignedEnvelope`.
 //! The vendored schema, the bounded `micropb` bindings and the wire helpers
 //! are in [`wire`].
@@ -35,6 +36,6 @@ pub mod format;
 pub mod wire;
 
 pub use format::{
-    ClockError, DeviceKey, Entropy, EntropyError, RobonomicsCapabilities, RobonomicsFormat,
-    UtcClock,
+    ClockError, DeviceKey, Entropy, EntropyError, InsightCapabilities, InsightPayload, Payload,
+    RobonomicsCapabilities, RobonomicsFormat, UrbanPayload, UtcClock,
 };

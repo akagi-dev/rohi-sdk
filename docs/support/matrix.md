@@ -14,7 +14,7 @@ Reviewed on 2026-12-01, schema version 1. The data is published as [`device-matr
 
 - **Altruist Urban** (esp32c6): Outdoor air-quality station: SDS011, BME280 and ICS-43434 microphone. The ROHI C6 pin map is taken from the upstream schematic and is not yet verified on hardware.
 - **Altruist Urban (legacy)** (esp32c3): Legacy ESP32-C3 variant of the Urban. The ROHI pin map is checked against the Urban pinout, but airalab/hardware documents only the ESP32-C6 board, so there is no upstream schematic for this variant.
-- **Altruist Insight** (esp32c6): Indoor station with SCD41 and BME680 sensors. ROHI provides headless sensing, open BLE Control, Wi-Fi/IP and NTP; display support is not implemented. Hardware operation is not verified.
+- **Altruist Insight** (esp32c6): Indoor station with SCD41 and BME680 sensors. ROHI provides the headless Insight Wall composition: sensing, open BLE and WebSocket Control, Wi-Fi/IP, NTP, identity, location, persistent logging and Robonomics telemetry; display support is not implemented. Hardware operation is not verified.
 
 ## Firmware
 
@@ -25,7 +25,7 @@ Reviewed on 2026-12-01, schema version 1. The data is published as [`device-matr
 | altruist-firmware | other project | esp32c3, esp32c6 | <https://github.com/airalab/altruist-firmware> |
 
 - **ROHI altruist-urban**: Rust firmware of this repository, selected per chip by the `esp32c3` / `esp32c6` feature.
-- **ROHI altruist-insight**: Headless ESP32-C6 firmware: SCD41 and BME680 sensing, open BLE Control, Wi-Fi/IP, NTP, identity and RAM diagnostics; no telemetry uplink.
+- **ROHI altruist-insight**: Headless Insight Wall firmware (`insight-wall`, default) for ESP32-C6, also built as a host `std` process with simulated sensors: SCD41 and BME680 sensing, BLE and WebSocket Control, Wi-Fi/IP, NTP, identity, location, persistent logging and Robonomics Insight telemetry.
 - **altruist-firmware**: Independent PlatformIO firmware of the Altruist devices with its own feature set; ROHI has not assessed it and its claims are not ROHI support.
 
 ## Capabilities per board and firmware
@@ -282,9 +282,11 @@ Limitations of I²S microphone noise level:
 | Wi-Fi station and IP networking | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | Time synchronisation (NTP) | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | Device identity | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
-| Persistent logging | not-applicable | partial | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
+| Persistent logging | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | System actions | not-applicable | implemented | integrated | passing | none | not-built | **not-verified** | source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), source [Insight local build commands, BLE access and hardware checklist](https://github.com/akagi-dev/rohi-sdk/blob/master/docs/getting-started/build-and-test.md), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src) |
 | Display | documented | not-implemented | not-integrated | none | none | not-built | **not-verified** | upstream [airalab/hardware: Altruist Insight](https://github.com/airalab/hardware/tree/73a4d5cd97b85a514f8f8a19c6285d21fb3797e4/Altruist/Insight) |
+| Telemetry (profiles, packets and delivery routes) | not-applicable | implemented | integrated | passing | yes | not-built | **not-verified** | source [rohi-connectivity](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/connectivity), test [rohi-connectivity router and publisher tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/connectivity/src/router/tests.rs), source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), ci [CI](https://github.com/akagi-dev/rohi-sdk/blob/master/.github/workflows/ci.yml) |
+| WebSocket control plane | not-applicable | implemented | integrated | passing | yes | not-built | **not-verified** | source [rohi-control-ws: binary WebSocket transport and PSK channel](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/control-ws), test [rohi-control-ws transport tests](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/control-ws/src/tests.rs), source [rohi-control-endpoints, rohi-control-ws (secure channel), rohi-control (hub, access policy)](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/control-endpoints), source [Headless Insight firmware and Control composition](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), test [Insight service schemas, configuration recovery, RAM logging and sensor lifecycle tests](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-insight/src), ci [CI](https://github.com/akagi-dev/rohi-sdk/blob/master/.github/workflows/ci.yml) |
 
 Limitations of BME680 environment and gas resistance:
 
@@ -315,12 +317,12 @@ Limitations of Time synchronisation (NTP):
 
 Limitations of Device identity:
 
-- Provisioning uses open BLE and exposes the secret; no telemetry signer or uplink consumes the identity.
+- Provisioning over open BLE exposes the secret; the identity signs the telemetry packets.
 - Successful erase rewrites both configuration slots, but interrupted erase can leave a recoverable identity and no physical secret destruction is guaranteed.
 
 Limitations of Persistent logging:
 
-- RAM diagnostics only; no persistent flash log archive or MicroSD. Logs are lost on reboot.
+- Persistent log in the `rohi-log` flash partition (host emulation only; no hardware run); no MicroSD backend. The partition table differs from earlier Insight builds, so a device needs a reflash.
 
 Limitations of System actions:
 
@@ -329,6 +331,16 @@ Limitations of System actions:
 Limitations of Display:
 
 - ROHI has no display driver.
+
+Limitations of Telemetry (profiles, packets and delivery routes):
+
+- Packets carry the `device.v1.Insight` payload: BME680 temperature, humidity and pressure, SCD41 CO2, temperature and humidity, and the location. BME680 gas resistance has no protocol message and is not published.
+- Depends on Wi-Fi, time and a provisioned device identity; no hardware run against a connectivity provider is recorded.
+
+Limitations of WebSocket control plane:
+
+- Private access and wildcard bind are the ESP defaults, as on Urban; a first PSK must be generated over open BLE.
+- No hardware run of WebSocket coexistence with BLE and Wi-Fi is recorded; no native TLS or forward secrecy.
 
 ### Altruist Insight with altruist-firmware (esp32c6)
 
@@ -351,7 +363,7 @@ Limitations of Display:
 |----------|---------|---------|
 | Measure CO2 with Altruist Urban | **unsupported** | The Urban board carries no SCD4x. The firmware runs the SCD4x driver and would read a sensor wired to the I²C bus, but no wiring is documented upstream and nothing was verified. |
 | Measure environmental noise with ROHI | **partial** | The Urban microphone yields unweighted dB SPL from the nominal ICS-43434 sensitivity. There is no per-device calibration and no A-weighting, so it is not dBA and not comparable to a calibrated sound level meter. |
-| Run ROHI on Altruist Insight | **partial** | The headless altruist-insight firmware integrates SCD41 and BME680 sensing, open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are absent; hardware operation remains unverified. |
+| Run ROHI on Altruist Insight | **partial** | The headless altruist-insight firmware (Insight Wall) integrates SCD41 and BME680 sensing, BLE and WebSocket Control, Wi-Fi/IP, NTP, identity, persistent logging and Robonomics telemetry. Display support is absent; hardware operation remains unverified. |
 | Build a water-quality monitor with existing ROHI firmware | **unsupported** | ROHI has no water-quality sensor driver (pH, turbidity, conductivity, temperature probes), no such board and no firmware. A new device would reuse the SDK services but needs all sensing work. |
 
 Still missing for "Measure CO2 with Altruist Urban":

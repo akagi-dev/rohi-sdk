@@ -93,9 +93,9 @@ fn set_public_replaces_rejects_unsupported_bits_and_leaves_the_other_slot_alone(
 
     let before = config.clone();
     assert_eq!(
-        config.set_public(0, only(crate::MeasurementId(18)), &Caps),
+        config.set_public(0, only(crate::MeasurementId(21)), &Caps),
         Err(ProfileError::Selection(SelectionError::Unsupported(
-            crate::MeasurementId(18)
+            crate::MeasurementId(21)
         )))
     );
     assert_eq!(config, before);
@@ -258,7 +258,7 @@ fn a_decoded_config_with_a_broken_policy_fails_validation() {
     assert_eq!(bad_key.validate(&Caps), Err(ProfileError::InvalidRecipient));
 
     let mut unsupported = config;
-    unsupported.profiles[1].public = only(crate::MeasurementId(18));
+    unsupported.profiles[1].public = only(crate::MeasurementId(21));
     assert!(matches!(
         unsupported.validate(&Caps),
         Err(ProfileError::Selection(_))

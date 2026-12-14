@@ -26,27 +26,46 @@ cargo build-esp32c3        # release build
 cargo build-esp32c6
 ```
 
-## Altruist Insight: headless ESP32-C6
+## Altruist Insight Wall: headless ESP32-C6 and host
 
-The independent `altruist-insight` package reads the onboard SCD41 and BME680, serves ROHI Control over BLE, runs Wi-Fi/IP
-and synchronizes time over NTP. Wi-Fi starts unconfigured; sensing and BLE do not require a network or identity.
-There is no TCP control endpoint, connectivity service or telemetry uplink. The Robonomics packet format cannot
-encode SCD4x measurements; SCD41 telemetry requires a supported encoding and an integrated delivery backend.
-MicroSD, the display, LEDs and buttons are not initialized.
+The `altruist-insight` package is the **Insight Wall**: one headless composition, selected by the `insight-wall`
+feature (on by default), of the onboard SCD41 and BME680 sensing, Wi-Fi/IP, NTP time, location, device identity,
+connectivity and Robonomics telemetry (the `device.v1.Insight` packet), persistent logging, system and ROHI Control
+over BLE and WebSocket. There is no display, UI or display service; MicroSD, LEDs and buttons are not initialized.
+Wi-Fi, NTP and the uplink never gate sensing: the sensors start right after the measurement store, a missing
+network or identity only changes the status of their services, and a network that comes back needs no restart.
 
-Run from the repository root:
+The package has two platforms that exclude each other. The default features are `insight-wall` and `esp32c6`, so
+the default hardware build is the ESP32-C6 firmware; Cargo has no per-package default target, so select the chip
+target as the aliases do. The host platform opts out of the hardware defaults.
 
 ```bash
-cargo test -p altruist-insight
+# ESP32-C6 firmware (default features: insight-wall, esp32c6)
 cargo check-insight
-cargo build-insight
-cargo clippy -p altruist-insight --features esp32c6 --target riscv32imac-unknown-none-elf -- -D warnings
+cargo build-insight            # cargo build --profile firmware -p altruist-insight --target riscv32imac-unknown-none-elf
+cargo clippy -p altruist-insight --target riscv32imac-unknown-none-elf -- -D warnings
 cargo flash-insight
+
+# Host process (no ESP dependencies): the portable services, then the host platform with WebSocket and simulated sensors
+cargo test -p altruist-insight --no-default-features --features insight-wall
+cargo test -p altruist-insight --no-default-features --features insight-wall,std,std-ws,sensor-simulator
+cargo run -p altruist-insight --no-default-features --features insight-wall,std,std-ws,sensor-simulator
 ```
 
-These are also the local ESP32-C6 validation commands; the existing Urban aliases still target Urban.
+`std`, `std-ws` (WebSocket control), `std-ble` (BlueZ BLE control, Linux) and `sensor-simulator` (simulated BME680 and
+SCD41 through the same measurement runtime) follow `altruist-urban`; see
+[Run Altruist Insight on std](../guides/altruist-insight-std.md). Enabling `std` together with `esp32c6` (for example
+`cargo build -p altruist-insight --features std` without `--no-default-features`) is refused: the crate has a
+`compile_error!` and a build-script check, although Cargo may report a conflict inside a dependency of the other
+platform first. The firmware binary needs `esp32c6` and the host binary needs `std`. `altruist-insight` is not a
+default member of the workspace, so a plain `cargo test` does not build it.
+
+The ESP aliases are also the local ESP32-C6 validation commands; the existing Urban aliases still target Urban.
 `flash-insight` selects the Insight binary and its own partition table, overriding the shared C6 target runner.
 Do not flash Insight using a bare `cargo run --target …`: the default C6 runner selects Urban's partition table.
+
+The Robonomics encoder for Insight carries BME680 temperature, humidity and pressure, SCD41 CO₂, temperature and
+humidity, and the location. BME680 gas resistance has no protocol message and is not published.
 
 ### Board and flash layout
 
@@ -57,8 +76,9 @@ The pinned [Insight specification](https://github.com/airalab/hardware/blob/73a4
 also specifies 8 MB flash for this module. Confirm the module marking and detected flash capacity on the actual board before flashing.
 
 Insight's `partitions.csv` reserves a 16 KiB `rohi-cfg` region at `0x10000` for the shared A/B configuration
-store and places the factory application at `0x20000`, ending at `0x800000`. There is no Urban `rohi-log` partition:
-diagnostic storage is RAM-only. Do not use this layout on a smaller-flash variant. Flashing over another firmware
+store, the 1 MiB persistent `rohi-log` partition at `0x20000` and the factory application at `0x120000`,
+ending at `0x800000`. **A device flashed with an earlier Insight build has no `rohi-log` partition and a larger
+application area: reflash it with this partition table** (`cargo flash-insight`). Do not use this layout on a smaller-flash variant. Flashing over another firmware
 can replace its application and partition layout; back up anything needed first.
 
 ### Discover and connect
@@ -88,14 +108,17 @@ terminal over a generic Bluetooth serial service.
 | `bme680` | Sensor model only; standard measurements are read through `sensors.bme680_measurements` |
 | `wireless` | Wi-Fi and BLE status; scan, reconnect and disconnect actions |
 | `wireless` configuration | Wi-Fi and IP settings apply live; BLE name changes require a reboot |
-| `time` | NTP synchronization status; default public servers, not configurable on Insight |
-| `identity` | Provision or erase a device identity; not used for telemetry on Insight |
-| `logging` | RAM diagnostic tail, download and clear actions; records do not survive reboot |
+| `time` | NTP synchronization status; the servers are the `time` configuration section |
+| `location` | Configured position of the device, published in telemetry |
+| `identity` | Provision or erase a device identity; it signs the telemetry packets |
+| `connectivity`, `telemetry` | Delivery routes (HTTP) and packet profiles, see [Telemetry profiles and delivery routes](../guides/telemetry.md) |
+| `control` | WebSocket access mode and pre-shared key (`ws_generate_psk`) |
+| `logging` | Persistent log (`rohi-log`), RAM tail, download and clear actions |
 | `logging` configuration | Existing logging settings, persisted in `rohi-cfg`; changes apply without a network identity |
 | `system` | System information and reset/crash diagnostics; `rohi … system reboot` and `rohi … system factory_reset` |
 
-Use the discovered section/action help before changing settings. Internal logging means **RAM** on this firmware;
-selecting SD does not enable the board's MicroSD hardware. The log has monotonic timestamps, not synchronized UTC.
+Use the discovered section/action help before changing settings. Internal logging is the `rohi-log` flash partition;
+selecting SD does not enable the board's MicroSD hardware.
 Factory reset formats only configuration, not application flash; it does not provision an identity.
 
 On a trusted, supervised bench, provision Wi-Fi via the existing generic client (password from a hidden prompt
@@ -109,9 +132,8 @@ rohi -D ble://ALTRUIST-INSIGHT-XXXX action identity provision secret=-
 ```
 
 Identity provisioning takes a host-derived 32-byte Ed25519 secret in hexadecimal via a hidden prompt or stdin;
-see [identity provisioning](../use/desktop/actions.md). It is optional and has no current uplink consumer.
-NTP is unauthenticated and must not be used for security decisions. The time service is unsynchronized until a
-valid sample arrives; the RAM log continues to use monotonic timestamps.
+see [identity provisioning](../use/desktop/actions.md). It is optional for sensing; telemetry packets need it
+and a synchronized UTC time. NTP is unauthenticated and must not be used for security decisions.
 
 Identity erase removes the section and rewrites both configuration slots before reporting success, preventing
 normal A/B recovery from restoring that identity from the previous slot. If an erase fails or power is lost before
@@ -125,10 +147,8 @@ lost before success, old credentials can remain recoverable; retry the operation
 and confirm success. This is not a guarantee of physical secret destruction. These operations perform extra flash
 commits, increasing wear.
 
-Configuration writes can report an error after their commit reached flash. Insight reopens the store and republishes
-its recovered Wi-Fi and logging settings before returning the error; inspect status and configuration before
-retrying. If recovery cannot read the store, it is quarantined, Wi-Fi is unconfigured and logging defaults apply.
-A failed factory reset likewise leaves storage unavailable until a successful retry.
+Configuration is owned by one task, as on Urban: a corrupt or unreadable store makes every request fail as
+unavailable (it never looks empty) until an explicit factory reset formats it, and the firmware defaults apply meanwhile.
 
 Sensor startup and transactions use independent sensor runners on a shared bounded I²C bus. Readings are absent
 until available; faults are reported rather than stopping BLE or the whole runtime. Configuration storage failures
@@ -168,7 +188,8 @@ firmware commit, then check:
 - SCD41 discovery, periodic changes in readings and sensor state through Control.
 - BME680 discovery, environmental readings against reference instruments and gas resistance stabilization.
 - Sensor absence/read errors/timeouts without loss of BLE diagnostics, and recovery after the sensor returns.
-- Configuration persistence, RAM log tail/download/clear, system information, reboot and factory reset.
+- Configuration persistence, persistent log (`rohi-log`) download/clear and the RAM tail, system information, reboot and factory reset.
+- WebSocket control, an HTTP telemetry route and an Insight packet decoded by the receiver.
 - Wi-Fi scan, association, reconnect, IP acquisition, NTP synchronization and radio heap under concurrent BLE.
 - Verify open BLE access behavior, including unpaired access to mutations and provisioning.
 

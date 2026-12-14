@@ -36,7 +36,7 @@ use rohi_identity::{IdentityError, KeyAgreement, PublicKey};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
-use crate::wire::limits::{MAX_PRIVATE_PLAINTEXT_LEN, NONCE_XCHACHA_LEN};
+use crate::wire::limits::{LARGEST_PRIVATE_PLAINTEXT_LEN, NONCE_XCHACHA_LEN};
 
 /// The salt of the key derivation, shared with `libcps`.
 pub const HKDF_SALT: &[u8] = b"robonomics-network";
@@ -49,7 +49,7 @@ pub const VERSION: u32 = 1;
 /// Size of the Poly1305 tag appended to the ciphertext.
 pub const TAG_LEN: usize = 16;
 /// Largest ciphertext, in bytes.
-pub const MAX_CIPHERTEXT_LEN: usize = MAX_PRIVATE_PLAINTEXT_LEN + TAG_LEN;
+pub const MAX_CIPHERTEXT_LEN: usize = LARGEST_PRIVATE_PLAINTEXT_LEN + TAG_LEN;
 
 /// Why a section could not be encrypted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub enum CryptoError {
     Recipient,
     /// The device key is not available.
     Identity,
-    /// The plaintext does not fit [`MAX_PRIVATE_PLAINTEXT_LEN`].
+    /// The plaintext does not fit [`LARGEST_PRIVATE_PLAINTEXT_LEN`].
     TooLarge,
     /// The cipher failed.
     Cipher,
@@ -101,7 +101,7 @@ pub fn encrypt(
     plaintext: &[u8],
     out: &mut [u8; MAX_CIPHERTEXT_LEN],
 ) -> Result<usize, CryptoError> {
-    if plaintext.len() > MAX_PRIVATE_PLAINTEXT_LEN {
+    if plaintext.len() > LARGEST_PRIVATE_PLAINTEXT_LEN {
         return Err(CryptoError::TooLarge);
     }
     out[..plaintext.len()].copy_from_slice(plaintext);
@@ -122,7 +122,7 @@ pub fn encrypt_in_place(
     plaintext_len: usize,
     out: &mut [u8; MAX_CIPHERTEXT_LEN],
 ) -> Result<usize, CryptoError> {
-    if plaintext_len > MAX_PRIVATE_PLAINTEXT_LEN {
+    if plaintext_len > LARGEST_PRIVATE_PLAINTEXT_LEN {
         return Err(CryptoError::TooLarge);
     }
     let mut key = key_for(agreement, recipient)?;
@@ -155,12 +155,12 @@ pub fn decrypt(
     sender: &PublicKey,
     nonce: &[u8; NONCE_XCHACHA_LEN],
     ciphertext: &[u8],
-    out: &mut [u8; MAX_PRIVATE_PLAINTEXT_LEN],
+    out: &mut [u8; LARGEST_PRIVATE_PLAINTEXT_LEN],
 ) -> Result<usize, CryptoError> {
     let len = ciphertext
         .len()
         .checked_sub(TAG_LEN)
-        .filter(|len| *len <= MAX_PRIVATE_PLAINTEXT_LEN)
+        .filter(|len| *len <= LARGEST_PRIVATE_PLAINTEXT_LEN)
         .ok_or(CryptoError::TooLarge)?;
     let mut key = key_for(agreement, sender)?;
     let cipher = XChaCha20Poly1305::new(&key);

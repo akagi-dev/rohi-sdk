@@ -127,7 +127,7 @@ archive. It does not touch the records the device keeps in RAM:
 The log region carries a *format header* in its last two sectors. A region without a valid one (a new device, a partition table that
 moved the region over other data, an interrupted format) is erased once, sector by sector, and then the header is written; a region with a valid
 header is never erased by a start, whatever else happens to be damaged in it. Only the `rohi-log` partition is formatted. The region
-moved (on the ESP32-C3 it is now 128 KiB at `0x20000`, right after the configuration region; on the ESP32-C6 it is the last 1 MiB): the old history is **not** migrated and the first start of the new firmware formats the new region
+moved (on the ESP32-C3 it is now 128 KiB at `0x20000`, right after the configuration region; on the ESP32-C6 it is now 1 MiB at `0x20000` as well): the old history is **not** migrated and the first start of the new firmware formats the new region
 (see the [firmware README](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-urban/README.md)). Records logged while it runs wait in a bounded queue.
 
 ## Secrets

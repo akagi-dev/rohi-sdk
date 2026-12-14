@@ -46,10 +46,17 @@ pub enum Sensor {
     Scd4x,
     Sds011,
     Noise,
+    Bme680,
 }
 
 impl Sensor {
-    pub const ALL: [Self; 4] = [Self::Bmx280, Self::Scd4x, Self::Sds011, Self::Noise];
+    pub const ALL: [Self; 5] = [
+        Self::Bmx280,
+        Self::Scd4x,
+        Self::Sds011,
+        Self::Noise,
+        Self::Bme680,
+    ];
 
     pub const fn index(self) -> usize {
         self as usize
@@ -61,6 +68,7 @@ impl Sensor {
             Self::Scd4x => "scd4x",
             Self::Sds011 => "sds011",
             Self::Noise => "noise",
+            Self::Bme680 => "bme680",
         }
     }
 
@@ -70,8 +78,9 @@ impl Sensor {
             "scd4x" | "scd40" | "scd41" => Ok(Self::Scd4x),
             "sds011" => Ok(Self::Sds011),
             "noise" | "microphone" => Ok(Self::Noise),
+            "bme680" => Ok(Self::Bme680),
             _ => Err(ParseError::new(format!(
-                "unknown sensor `{text}`, expected bmx280, scd4x, sds011 or noise"
+                "unknown sensor `{text}`, expected bmx280, scd4x, sds011, noise or bme680"
             ))),
         }
     }

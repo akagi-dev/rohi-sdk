@@ -99,12 +99,13 @@
 //! |--------|------------------|---------------|----------|
 //! | [`core_v1`] | `core.v1` | `core/v1/message.proto` | `Meta`, the root `Message` |
 //! | [`crypto_v1`] | `crypto.v1` | `crypto/v1/envelope.proto` | `SignedEnvelope` |
-//! | [`device_v1`] | `device.v1` | `device/v1/urban.proto`, `device/v1/insight.proto` | `Urban` and `UrbanSensor` (the Altruist Urban payload), `Insight` and `InsightSensor` (not produced by this SDK) |
+//! | [`device_v1`] | `device.v1` | `device/v1/urban.proto`, `device/v1/insight.proto` | `Urban` and `UrbanSensor` (the Altruist Urban payload), `Insight` and `InsightSensor` (the Altruist Insight payload) |
 //! | [`sensor_v1`] | `sensor.v1` | `sensor/v1/sensor.proto`, `sensor/v1/measurement.proto` | per-sensor messages (`GPS`, `BME280`, `SDS011`, `ICS43434`, ...) and measurement types in scaled integers (`Temperature` in 0.01 °C, `Pressure` in 0.1 Pa, ...) |
 //!
-//! Private (encrypted) sections and envelope batches (`SignedEnvelopeBatch`,
-//! `Urban.private`, `Insight.private`) are not generated and not produced by
-//! this SDK: decoding skips them as unknown fields.
+//! Envelope batches (`SignedEnvelopeBatch`) are not generated and not produced by
+//! this SDK: decoding skips them as unknown fields. The private sections
+//! (`Urban.private`, `Insight.private`) are opaque `bytes` holding one encoded
+//! `crypto.v1.Encrypted`.
 //!
 //! # Architecture & Integration
 //!
@@ -201,6 +202,11 @@ use micropb::{PbDecoder, PbEncoder};
 /// | `MAX_ENCRYPTED_LEN` | 207 B (one encoded encrypted section, as this SDK writes it) |
 /// | `MAX_MESSAGE_LEN` | 341 B (full public section and one private section) |
 /// | `MAX_ENVELOPE_LEN` | 462 B (a signed envelope this SDK produces) |
+///
+/// The `Insight` payload (7 measurements) is smaller in every respect: `INSIGHT_MAX_PRIVATE_PLAINTEXT_LEN` 103 B,
+/// `INSIGHT_MAX_ENCRYPTED_LEN` 194 B, `INSIGHT_MAX_MESSAGE_LEN` 316 B and `INSIGHT_MAX_ENVELOPE_LEN` 437 B. The
+/// `LARGEST_*` constants are the larger of the two and size what both payloads share (working buffers and
+/// the bounds of the generated types).
 ///
 /// The limits follow the **compiled capabilities** of the encoder, not the schema alone: the
 /// encoder writes one sensor entry per supported measurement (8, at most one of each), so a

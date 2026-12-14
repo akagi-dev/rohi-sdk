@@ -121,6 +121,11 @@ mod sensors_source {
                 }
                 put(writer, BMX280_PRESSURE, &bmx.pressure);
             }
+            if let Some(bme) = &m.bme680 {
+                put(writer, BME680_TEMPERATURE, &bme.temperature);
+                put(writer, BME680_HUMIDITY, &bme.humidity);
+                put(writer, BME680_PRESSURE, &bme.pressure);
+            }
             if let Some(scd) = &m.scd4x {
                 put(writer, SCD4X_CO2, &scd.co2);
                 put(writer, SCD4X_TEMPERATURE, &scd.temperature);
@@ -262,8 +267,8 @@ mod tests {
 
     fn every_sensor_active() -> MeasurementStore {
         use rohi_sensors::{
-            Ags3871Update, Aqi, Decibels, MicrogramsPerCubicMeter, NoiseUpdate, Ppb, Ppm,
-            PulseCount, RadSensUpdate, RadiationLevel, Sds011Update, Zmod4510Update,
+            Ags3871Update, Aqi, Bme680Update, Decibels, MicrogramsPerCubicMeter, NoiseUpdate, Ppb,
+            Ppm, PulseCount, RadSensUpdate, RadiationLevel, Sds011Update, Zmod4510Update,
         };
         let at = MonotonicTimestamp::from_millis(1_000);
         let mut store = MeasurementStore::new();
@@ -274,6 +279,13 @@ mod tests {
             Pascal(100_800.0),
             at,
         )));
+        apply(MeasurementUpdate::Bme680(Bme680Update {
+            temperature: Celsius(23.0),
+            humidity: RelativeHumidity(41.0),
+            pressure: Pascal(100_700.0),
+            gas_resistance: None,
+            timestamp: at,
+        }));
         apply(MeasurementUpdate::Scd4x(Scd4xUpdate {
             co2: Ppm(640.0),
             temperature: Celsius(22.0),
@@ -311,7 +323,7 @@ mod tests {
 
     #[test]
     fn all_sensors_active_fit_a_snapshot_of_the_catalog_size_without_a_location() {
-        // 17 sensor measurements and no location source at all: a packet of
+        // 20 sensor measurements and no location source at all: a packet of
         // sensors only must be possible, and a snapshot sized by the catalog
         // never overflows.
         let snapshot =
@@ -381,7 +393,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_that_is_too_small_is_reported_as_a_discarded_source() {
-        // The failure mode the capacity must prevent: all 17 values do not fit
+        // The failure mode the capacity must prevent: all 20 values do not fit
         // 16 slots, so the whole source is discarded and says why.
         let snapshot = collect_n::<16, 8>(&every_sensor_active(), 2_000);
         assert!(snapshot.observations.is_empty());
