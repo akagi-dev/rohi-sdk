@@ -61,6 +61,8 @@ use crate::MeasurementsSnapshot;
 pub enum MeasurementServiceError {
     /// Another snapshot request is in flight; only [`MeasurementHandle::try_snapshot`] reports it.
     Busy,
+    /// A service-level snapshot deadline expired before the owner answered.
+    TimedOut,
 }
 
 /// Request/response channel between the owner task and its handles.
@@ -257,7 +259,7 @@ mod tests {
     fn snapshot_returns_current_values() {
         let service = Service::new();
         let clock = Clk(core::cell::Cell::new(1_000));
-        let mut store = MeasurementStore::new();
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
         store.apply(scd4x(1_000));
 
         let snapshot = snapshot_at(&service, &store, &clock);
@@ -275,7 +277,7 @@ mod tests {
     fn snapshot_uses_time_of_the_request() {
         let service = Service::new();
         let clock = Clk(core::cell::Cell::new(1_000));
-        let mut store = MeasurementStore::new();
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
         store.apply(scd4x(1_000));
         let policy = store.freshness_policy(SensorKind::Scd4x);
 
@@ -301,7 +303,7 @@ mod tests {
     fn requests_do_not_mutate_the_store() {
         let service = Service::new();
         let clock = Clk(core::cell::Cell::new(2_000));
-        let mut store = MeasurementStore::new();
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
         store.apply(scd4x(1_000));
         let before = store.snapshot(clock.now());
 
@@ -316,7 +318,7 @@ mod tests {
     fn owner_applies_events_between_requests() {
         let service = Service::new();
         let clock = Clk(core::cell::Cell::new(5_000));
-        let mut store = MeasurementStore::new();
+        let mut store = MeasurementStore::with_inventory(&[SensorKind::Scd4x]);
 
         assert!(
             snapshot_at(&service, &store, &clock)

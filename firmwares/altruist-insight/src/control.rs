@@ -104,8 +104,9 @@ pub type StatusServices<S, B> = (
     &'static Startup<crate::time::TimeStatus>,
     &'static SystemService<Platform<S>>,
 );
-/// Wireless, identity, logging and system actions.
+/// Read-only sensor actions plus wireless, identity, logging and system actions.
 pub type Actions<S, B> = (
+    &'static SensorsService<'static, RawMutex>,
     &'static logging::Service,
     &'static IdentityService<&'static Configuration<S>>,
     &'static Wireless<B>,
@@ -162,6 +163,7 @@ where
             &services.system,
         )),
         (
+            &services.sensors,
             &services.logging,
             &services.identity,
             &services.wireless,
@@ -229,7 +231,8 @@ mod tests {
         for name in ["connectivity", "telemetry"] {
             assert!(!statuses.contains(service_id(name)));
         }
-        assert_eq!(device.actions().service_count(), 4);
+        assert_eq!(device.actions().service_count(), 5);
+        assert!(device.actions().contains(service_id("sensors")));
         block_on(device.actions().invoke(service_id("system"), 1, &[])).unwrap();
         assert_eq!(REBOOTS.load(Ordering::SeqCst), 1);
         block_on(device.actions().invoke(service_id("system"), 2, &[])).unwrap();

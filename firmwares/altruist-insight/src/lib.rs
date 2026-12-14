@@ -49,7 +49,9 @@
 //! [`config::Configuration`] owns persistent logging and wireless overrides and identity.
 //! [`runtime`] owns the sensor event queue and snapshot requests.
 //! [`control`] composes the sensors, wireless, time, identity, logging and system services;
-//! [`sensor`] adds SCD41 and BME680 lifecycle status without duplicating sensor state.
+//! [`config::SENSOR_INVENTORY`] declares the expected sensors before any events.
+//! [`sensor`] identifies the SCD41 and BME680 models; common lifecycle,
+//! availability, measurements and errors belong to the `sensors` service.
 //!
 //! # Architecture and Integration
 //!
@@ -91,7 +93,7 @@ pub mod control;
 pub mod logging;
 /// Sensor events, the measurement owner and deferred reboot.
 pub mod runtime;
-/// Sensor lifecycle status over the measurement owner's snapshot handle.
+/// Model identification adapters; common sensor status belongs to `sensors`.
 pub mod sensor;
 /// NTP-backed wall-clock service.
 pub mod time;

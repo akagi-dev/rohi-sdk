@@ -47,7 +47,7 @@ pub fn measurements() -> MeasurementHandle<'static, RawMutex> {
 
 /// Owns the measurement store and serves snapshots stamped when requested.
 pub async fn store() -> ! {
-    let mut store = MeasurementStore::new();
+    let mut store = MeasurementStore::with_inventory(crate::config::SENSOR_INVENTORY);
     loop {
         match select(EVENTS.receive(), SNAPSHOTS.accept()).await {
             Either::First(event) => store.apply(event),
@@ -98,6 +98,13 @@ mod tests {
     fn startup_failure_reaches_the_single_measurement_owner() {
         block_on(select(
             async {
+                let initial = measurements().snapshot().await.unwrap();
+                assert_eq!(initial.sensor_statuses.inventory(), 0b1000_0010);
+                assert_eq!(initial.sensor_statuses.expected().count(), 2);
+                for status in initial.sensor_statuses.expected() {
+                    assert_eq!(status.state, SensorState::NotDetected);
+                }
+                assert_eq!(initial.measurements, rohi_sdk::sensors::Measurements::new());
                 let mut reporter = reporter(SensorKind::Scd4x);
                 reporter.set_state(SensorState::Initializing);
                 let snapshot = measurements().snapshot().await.unwrap();

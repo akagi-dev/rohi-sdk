@@ -18,11 +18,15 @@ heapless.workspace = true
 embassy-sync.workspace = true
 log.workspace = true
 rohi-service = { workspace = true, optional = true }
+embassy-time = { workspace = true, optional = true }
 
 [features]
 default = []
 # The read-only `sensors` status service (`SensorsService`) of `rohi-service`.
-service = ["dep:rohi-service"]
+service = ["dep:rohi-service", "dep:embassy-time"]
 
 [dev-dependencies]
 embassy-futures.workspace = true
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+embassy-time = { workspace = true, features = ["std", "generic-queue-8"] }

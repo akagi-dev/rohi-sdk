@@ -283,6 +283,7 @@ pub type UrbanStatuses<B, L> = Statuses<RawMutex, UrbanStatusServices<B, L>>;
 /// The services that offer actions.
 #[cfg(not(feature = "meshtastic-uart"))]
 pub type UrbanActions<B, L> = (
+    &'static UrbanSensors,
     &'static UrbanWireless<B>,
     &'static UrbanIdentity,
     &'static UrbanTelemetry,
@@ -295,6 +296,7 @@ pub type UrbanActions<B, L> = (
 /// The services that offer actions, with the `meshtastic` service of the UART radio.
 #[cfg(feature = "meshtastic-uart")]
 pub type UrbanActions<B, L> = (
+    &'static UrbanSensors,
     &'static UrbanWireless<B>,
     &'static UrbanIdentity,
     &'static UrbanTelemetry,
@@ -458,6 +460,7 @@ fn action_services<B: BleProbe + 'static, L: Status + Action + 'static>(
     services: &'static UrbanServices<B, L>,
 ) -> UrbanActions<B, L> {
     (
+        &services.sensors,
         &services.wireless,
         &services.identity,
         &services.telemetry,
