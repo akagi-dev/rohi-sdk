@@ -54,9 +54,8 @@ These answers come from the matrix at the time of writing; the [matrix](matrix.m
 open BLE Control, Wi-Fi/IP and NTP. Display and telemetry support are not implemented. Hardware operation has not
 been verified. See [build and connection instructions](../getting-started/build-and-test.md#altruist-insight-headless-esp32-c6).
 
-**Can I measure CO₂ with Altruist Urban?** Not on the stock board: the Urban has no SCD4x. The ROHI Urban firmware
-starts the SCD4x driver, so a sensor on the I²C bus might work, but upstream does not document how to attach one and it is
-not verified.
+**Can I measure CO₂ with Altruist Urban?** No: the Urban has no SCD4x and the ROHI Urban firmware does not run an SCD4x
+driver. CO₂ sensing is provided by the Altruist Insight firmware.
 
 **Which Altruist Urban capabilities have been tested on ESP32-C6 hardware?** None are recorded as verified. Every
 capability has host tests and a CI build for the C6, and the C6 pin map comes from the upstream schematic and is not

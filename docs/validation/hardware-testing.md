@@ -25,7 +25,7 @@ $EXAMPLE --bin example-config        # configuration persistence self-test
 
 ## Sensors
 
-Combined test checklist: BMx280 keeps updating; SCD4x keeps updating; SDS011 completes its duty cycle and sleeps; noise
+Combined test checklist: BMx280 keeps updating; SDS011 completes its duty cycle and sleeps; noise
 windows keep arriving; no sensor starves another. Hot-reconnect check: unplug and replug an I²C sensor and confirm
 `Error → Initializing → Ready` without a reboot; repeat for the SDS011 UART. The ESP32-C6 pin map is **not yet verified
 on hardware** (see [Boards](https://docs.rs/rohi-hal-esp)).

@@ -39,7 +39,7 @@ fn scenario(dir: &TempDir, extra: &str) -> std::path::PathBuf {
     std::fs::write(
         &path,
         format!(
-            "[sensors]\nco2 = 700\ninterval = \"100ms\"\n\n[freshness]\nstale_after = \"1s\"\n\n{extra}"
+            "[sensors]\npm25 = 7\ninterval = \"100ms\"\n\n[freshness]\nstale_after = \"1s\"\n\n{extra}"
         ),
     )
     .unwrap();
@@ -75,18 +75,18 @@ async fn sensor_values_flow_through_the_measurement_runtime_and_age() {
     let sim = Sim::start(&Launch::new().scenario(&scenario(&dir, "")));
     let mut device = sim.device().await;
 
-    let co2 = eventually("the scenario CO2", WAIT, async || {
-        f32_of(fields(&mut device, "sensors").await.get("scd4x.co2")).filter(|v| *v == 700.0)
+    let pm25 = eventually("the scenario PM2.5", WAIT, async || {
+        f32_of(fields(&mut device, "sensors").await.get("sds011.pm2_5")).filter(|v| *v == 7.0)
     })
     .await;
-    assert_eq!(co2, 700.0);
+    assert_eq!(pm25, 7.0);
     let all = fields(&mut device, "sensors").await;
     assert_eq!(f32_of(all.get("bmx280.temperature")), Some(22.5));
     assert_eq!(f32_of(all.get("bmx280.pressure")), Some(101_300.0));
 
-    sim.manage_ok("set co2 1200");
-    eventually("the new CO2", WAIT, async || {
-        f32_of(fields(&mut device, "sensors").await.get("scd4x.co2")).filter(|v| *v == 1200.0)
+    sim.manage_ok("set pm25 15");
+    eventually("the new PM2.5", WAIT, async || {
+        f32_of(fields(&mut device, "sensors").await.get("sds011.pm2_5")).filter(|v| *v == 15.0)
     })
     .await;
 
@@ -126,23 +126,23 @@ async fn a_failing_sensor_is_reported_and_recovers() {
     })
     .await;
 
-    sim.manage_ok("fail scd4x read");
+    sim.manage_ok("fail sds011 read");
     let issues = eventually("the sensor fault", WAIT, async || {
         let (health, issues) = summary(&mut device, "sensors").await;
-        (health == ServiceHealth::Degraded && issues.contains(&"scd4x_fault".to_owned()))
+        (health == ServiceHealth::Degraded && issues.contains(&"sds011_fault".to_owned()))
             .then_some(issues)
     })
     .await;
-    assert_eq!(issues, ["scd4x_fault"]);
+    assert_eq!(issues, ["sds011_fault"]);
 
-    sim.manage_ok("recover scd4x");
+    sim.manage_ok("recover sds011");
     eventually("the sensor to recover", WAIT, async || {
         let (health, issues) = summary(&mut device, "sensors").await;
         (health == ServiceHealth::Ok && issues.is_empty()).then_some(())
     })
     .await;
-    eventually("valid CO2 again", WAIT, async || {
-        f32_of(fields(&mut device, "sensors").await.get("scd4x.co2")).filter(|v| *v == 700.0)
+    eventually("valid PM2.5 again", WAIT, async || {
+        f32_of(fields(&mut device, "sensors").await.get("sds011.pm2_5")).filter(|v| *v == 7.0)
     })
     .await;
     drop(device);

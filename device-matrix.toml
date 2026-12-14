@@ -189,11 +189,10 @@ source = "crates/system"
 id = "uc-urban-co2"
 title = "Measure CO2 with Altruist Urban"
 verdict = "unsupported"
-summary = "The Urban board carries no SCD4x. The firmware runs the SCD4x driver and would read a sensor wired to the I²C bus, but no wiring is documented upstream and nothing was verified."
+summary = "The Urban board carries no SCD4x and the Urban firmware does not run an SCD4x driver. CO2 sensing is provided by the Altruist Insight firmware."
 capabilities = ["scd4x"]
 missing = [
-  "An upstream-documented way to attach an SCD4x to the Urban",
-  "A hardware report with an SCD4x on the Urban",
+  "An SCD4x driver in the Urban firmware, which requires an upstream-documented way to attach the sensor to the Urban",
 ]
 
 [[use_case]]
@@ -613,31 +612,6 @@ evidence = [
 [[entry]]
 hardware = "altruist-urban-esp32c6"
 firmware = "rohi-altruist-urban"
-capability = "scd4x"
-board_part = "not-on-board"
-implementation = "implemented"
-integration = "integrated"
-host_tests = "passing"
-simulation = "none"
-target_build = "ci-built"
-hardware_verification = "not-verified"
-limitations = [
-  "The Urban sensor list has no SCD4x; the firmware starts the driver anyway and reports no measurement and an unhealthy sensor state when none answers on the I²C bus.",
-  "Attaching an external SCD4x is not documented upstream and not verified.",
-]
-evidence = [
-  "src-scd4x",
-  "test-scd4x",
-  "src-fw-sensors",
-  "src-board-c6",
-  "doc-boards",
-  "ci-workflow",
-  "up-urban-sensors",
-]
-
-[[entry]]
-hardware = "altruist-urban-esp32c6"
-firmware = "rohi-altruist-urban"
 capability = "sds011"
 board_part = "documented"
 implementation = "implemented"
@@ -837,29 +811,6 @@ evidence = [
   "doc-boards",
   "ci-workflow",
   "doc-hwtest",
-]
-
-[[entry]]
-hardware = "altruist-urban-esp32c3"
-firmware = "rohi-altruist-urban"
-capability = "scd4x"
-board_part = "undocumented"
-implementation = "implemented"
-integration = "integrated"
-host_tests = "passing"
-simulation = "none"
-target_build = "ci-built"
-hardware_verification = "not-verified"
-limitations = [
-  "No upstream documentation of the variant's sensors; the firmware starts the SCD4x driver and reports no measurement and an unhealthy sensor state when none answers.",
-]
-evidence = [
-  "src-scd4x",
-  "test-scd4x",
-  "src-fw-sensors",
-  "src-board-c3",
-  "doc-boards",
-  "ci-workflow",
 ]
 
 [[entry]]

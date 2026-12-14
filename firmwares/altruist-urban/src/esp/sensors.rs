@@ -29,9 +29,8 @@ use log::info;
 use rohi_sdk::esp::hal::I2sMicrophone;
 use rohi_sdk::esp::hal::board::altruist_urban::AltruistUrban;
 use rohi_sdk::hal::pipeline::IdentityPipeline;
-use rohi_sdk::hal::pipeline::scd4x::{Scd4xPipelineConfig, scd4x_pipeline};
 use rohi_sdk::hal::runtime::{Runner, RunnerConfig, TimeoutI2c};
-use rohi_sdk::hal::sensors::{bmx280, noise, scd4x, sds011};
+use rohi_sdk::hal::sensors::{bmx280, noise, sds011};
 use rohi_sdk::sensors::SensorKind;
 use rohi_sdk::sensors::runtime::{EVENT_QUEUE_CAPACITY, Reporter};
 use rohi_sdk::time::EmbassyClock;
@@ -66,7 +65,6 @@ pub fn start(spawner: Spawner, board: AltruistUrban) {
     } = board;
     let i2c_bus = I2C_BUS.init(Mutex::new(i2c));
     crate::tasks::spawn(spawner, "bmx280_task", bmx280_task(i2c_handle(i2c_bus)));
-    crate::tasks::spawn(spawner, "scd4x_task", scd4x_task(i2c_handle(i2c_bus)));
     crate::tasks::spawn(spawner, "sds011_task", sds011_task(sds011_uart));
     crate::tasks::spawn(spawner, "noise_task", noise_task(microphone));
     info!("Sensor tasks started");
@@ -86,20 +84,6 @@ pub async fn bmx280_task(i2c: I2cHandle) {
         driver,
         IdentityPipeline::new(),
         esp_reporter(SensorKind::Bmx280),
-        Delay,
-        RunnerConfig::DEFAULT,
-    );
-    runner.run().await
-}
-
-/// SCD40 / SCD41.
-#[embassy_executor::task]
-pub async fn scd4x_task(i2c: I2cHandle) {
-    let driver = scd4x::Scd4x::new(i2c, Delay);
-    let mut runner = Runner::new(
-        driver,
-        scd4x_pipeline(Scd4xPipelineConfig::DEFAULT),
-        esp_reporter(SensorKind::Scd4x),
         Delay,
         RunnerConfig::DEFAULT,
     );

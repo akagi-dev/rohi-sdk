@@ -28,7 +28,7 @@ use embassy_executor::Spawner;
 use embassy_time::Delay;
 use log::info;
 use rohi_sdk::hal::runtime::Runner;
-use rohi_sdk::sim::sensors::{Bmx280, Noise, Observe, RUNNER, Scd4x, Sds011, SimDriver};
+use rohi_sdk::sim::sensors::{Bmx280, Noise, Observe, RUNNER, Sds011, SimDriver};
 use rohi_sdk::time::EmbassyClock;
 
 use crate::tasks;
@@ -51,11 +51,6 @@ async fn bmx280_task(seed: Option<u64>) {
 }
 
 #[embassy_executor::task]
-async fn scd4x_task(seed: Option<u64>) {
-    run::<Scd4x>(seed).await
-}
-
-#[embassy_executor::task]
 async fn sds011_task(seed: Option<u64>) {
     run::<Sds011>(seed).await
 }
@@ -68,7 +63,6 @@ async fn noise_task(seed: Option<u64>) {
 /// Starts one task per simulated sensor, like the firmware does.
 pub fn start(spawner: Spawner, seed: Option<u64>) {
     crate::tasks::spawn(spawner, "bmx280_task", bmx280_task(seed));
-    crate::tasks::spawn(spawner, "scd4x_task", scd4x_task(seed));
     crate::tasks::spawn(spawner, "sds011_task", sds011_task(seed));
     crate::tasks::spawn(spawner, "noise_task", noise_task(seed));
     info!("Sensor tasks started");
