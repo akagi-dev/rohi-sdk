@@ -28,6 +28,7 @@ A fact lives on exactly one page; other pages link to it. Canonical pages:
 | Persistent ABI rules | the [`rohi-config` rustdoc](https://docs.rs/rohi-config) and the [`rohi-sdk` versioning rustdoc](https://docs.rs/rohi-sdk/latest/rohi_sdk/versioning/index.html) |
 | Targets, features and commands | the [`rohi-sdk` portability rustdoc](https://docs.rs/rohi-sdk/latest/rohi_sdk/portability/index.html#targets-and-features) |
 | Control protocol and its limits | the [`rohi-control-proto` rustdoc](https://docs.rs/rohi-control-proto); concept: [Control protocol](../build/control-protocol.md) |
+| Sensor measurement pipeline | the [`rohi-hal` pipeline rustdoc](https://docs.rs/rohi-hal/latest/rohi_hal/pipeline/index.html); concept: [Sensors pipeline](../build/sensors-pipeline.md) |
 | Cancellation rules | the [`rohi-sdk` cancellation rustdoc](https://docs.rs/rohi-sdk/latest/rohi_sdk/cancellation/index.html) |
 | Measurements and sizes | [Resource budget](../validation/resource-budget.md) |
 | Supported boards, firmware and verification evidence | [Support matrix](../support/overview.md) |
