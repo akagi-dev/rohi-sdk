@@ -111,7 +111,7 @@ pub struct IpWorld {
 
 pub struct State {
     pub values: Values,
-    pub sensors: [SensorState; 4],
+    pub sensors: [SensorState; Sensor::ALL.len()],
     pub wifi: WifiWorld,
     pub ip: IpWorld,
     pub seed: Option<u64>,
@@ -165,7 +165,7 @@ impl World {
             fault: None,
             warm_until_ms: 0,
             interval_ms,
-        }; 4];
+        }; Sensor::ALL.len()];
         for (sensor, warm_up_ms) in &scenario.sensors.warm_up_ms {
             sensors[sensor.index()].warm_until_ms = *warm_up_ms;
         }

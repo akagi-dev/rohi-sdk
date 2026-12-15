@@ -15,7 +15,7 @@ spec.loader.exec_module(measure)
 
 class MeasureInsightTests(unittest.TestCase):
     def test_partition(self):
-        self.assertEqual(measure.factory_partition(measure.PARTITIONS.read_text()), (0x20000, 0x7E0000))
+        self.assertEqual(measure.factory_partition(measure.PARTITIONS.read_text()), (0x120000, 0x6E0000))
         self.assertEqual(measure.factory_partition("factory,app,factory,0x20000,2M,\n"), (0x20000, 2 * 1024 * 1024))
         with self.assertRaises(ValueError):
             measure.factory_partition("factory,app,factory,0,1M\nfactory,app,factory,0,1M")

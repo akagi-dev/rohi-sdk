@@ -43,11 +43,11 @@ and falls back to the previous generation.
 **Not validated on hardware.** The log ring is host-tested on an emulated NOR flash (4-byte write words, a word programmed at
 most twice, power-loss injected at every write) and on a RAM medium with power loss injected at every write and every
 sector erase of a format and of a clear. The log lives in the `rohi-log` partition (128 KiB at `0x20000`, right after `rohi-cfg`, on ESP32-C3;
-1 MiB at `0x700000`, the last partition, on ESP32-C6), see the [firmware README](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-urban/README.md). Checklist for a device
+1 MiB at `0x20000`, also right after `rohi-cfg`, on ESP32-C6), see the [firmware README](https://github.com/akagi-dev/rohi-sdk/blob/master/firmwares/altruist-urban/README.md). Checklist for a device
 (record the results here; the issue is #67):
 
 0. **Flash and first boot (ESP32-C3):** `cargo flash-esp32c3` from a device that ran an earlier layout, so that the partition table and the
-   firmware are rewritten (the ESP32-C3 app moved from `0x20000` to `0x40000`). Read the partition table back (`espflash read-flash 0x8000 0xC00 pt.bin` and `espflash partition-table pt.bin`) and confirm `rohi-log` at `0x20000` (`0x20000` bytes, 128 KiB) and `factory` at `0x40000` (`0x3C0000` bytes) on ESP32-C3; `factory` at `0x20000` and `rohi-log` at `0x700000` (`0x100000` bytes) on ESP32-C6. The console shows `No valid format header, the region was formatted` (target `logging`) once and no panic; measure
+   firmware are rewritten (the ESP32-C3 app moved from `0x20000` to `0x40000`). Read the partition table back (`espflash read-flash 0x8000 0xC00 pt.bin` and `espflash partition-table pt.bin`) and confirm `rohi-log` at `0x20000` (`0x20000` bytes, 128 KiB) and `factory` at `0x40000` (`0x3C0000` bytes) on ESP32-C3; `rohi-log` at `0x20000` (`0x100000` bytes) and `factory` at `0x120000` (`0x6E0000` bytes) on ESP32-C6. The console shows `No valid format header, the region was formatted` (target `logging`) once and no panic; measure
    the time from boot to `Running` of `rohi status logging`, and watch Wi-Fi, BLE and the sensors meanwhile. Reset: no second format message, the
    earlier records and the `history` number are still there. Record whether boot records were dropped (`dropped_records`).
 1. `rohi logs` shows boot records; reboot (`rohi system reboot`) and confirm the earlier records are still there and the sequence continues.

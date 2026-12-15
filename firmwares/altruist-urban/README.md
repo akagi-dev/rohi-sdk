@@ -43,9 +43,9 @@ flashing: writing an image may overwrite existing device data. No hardware verif
 
 The runner flashes the per-chip partition table (`partitions-esp32c3.csv` or `partitions-esp32c6.csv`), which reserves the `rohi-cfg` region used by the
 [configuration store](https://docs.rs/rohi-config) and the `rohi-log` region of the persistent log (`rohi-logging`): 128 KiB at `0x20000` on the 4 MB ESP32-C3, right after `rohi-cfg` and before the
-`factory` application, and 1 MiB at `0x700000` on the 8 MB ESP32-C6, where it is the **last partition of the flash**. Run the command from the repository root.
+`factory` application, and 1 MiB at `0x20000` on the 8 MB ESP32-C6, also right after `rohi-cfg`. Run the command from the repository root.
 
-The `factory` partition starts at `0x40000` on the ESP32-C3 (`0x3C0000` bytes, it ends the flash) and at `0x20000` on the ESP32-C6 (`0x6E0000` bytes); the
+The `factory` partition starts at `0x40000` on the ESP32-C3 (`0x3C0000` bytes, it ends the flash) and at `0x120000` on the ESP32-C6 (`0x6E0000` bytes, it ends the flash); the
 release image is about 1.2 MB on the ESP32-C3, and `scripts/image-fits.sh <chip>` checks that the built image fits.
 The app area starts and ends on a 64 KiB boundary on both chips, so that two equal,
 64 KiB aligned OTA slots can be carved out of it later (#29, the two-slot OTA itself is not implemented).
@@ -57,7 +57,7 @@ are set by the firmware (`altruist_urban::logging`), a user override of `retenti
 ### Upgrading a device that has persistent logging
 
 Flash with the runner, so that the new partition table is written together with the firmware: on the ESP32-C3 it moves `rohi-log` to `0x20000` (128 KiB, right after `rohi-cfg`) and the
-`factory` application from `0x20000` to `0x40000`, so a device must be reflashed with the runner (an old image is not at the new app offset), and the region is formatted again. Nothing is migrated: the old log history is lost. The ESP32-C6 layout is unchanged.
+`factory` application from `0x20000` to `0x40000`, so a device must be reflashed with the runner (an old image is not at the new app offset), and the region is formatted again. Nothing is migrated: the old log history is lost. On the ESP32-C6 the log moved from the end of the flash to `0x20000` and the application from `0x20000` to `0x120000`, so it must be reflashed with the runner too.
 The old history and any format of another version are not read. The first start finds no format header in the new region and **formats** it, that is, it
 erases its sectors (32 on the ESP32-C3, 256 on the ESP32-C6) one at a time (the duration is not measured on hardware yet; other tasks keep running between two erases, and boot records wait in the
 bounded queue, so a long format can drop some; the console says `No valid format header, the region was formatted` (target `logging`)). Only the `rohi-log` region is erased, never the partition table, the application, `rohi-cfg`, NVS or PHY, and later starts find the header and keep the

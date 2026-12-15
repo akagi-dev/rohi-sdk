@@ -55,20 +55,31 @@ checksum = "c583acf993cf4245c4acb0a2cc2ab1f9cc097de73411bb6d3647ff6af2b1013d"
 name = "altruist-insight"
 version = "0.8.0"
 dependencies = [
+ "clap",
  "critical-section",
+ "ctrlc",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",
  "embassy-sync 0.8.0",
  "embassy-time",
+ "embedded-io-async 0.7.0",
+ "env_logger",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-println",
  "esp-rtos",
  "heapless 0.9.4",
  "log",
+ "minicbor",
+ "rohi",
+ "rohi-control-proto",
+ "rohi-control-ws",
  "rohi-sdk",
  "static_cell",
+ "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]

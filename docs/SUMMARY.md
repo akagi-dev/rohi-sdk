@@ -45,6 +45,7 @@
   - [Add a service](guides/add-service.md)
   - [Add a control operation or an action](guides/add-control-operation.md)
   - [Run Altruist Urban on std](guides/altruist-urban-std.md)
+  - [Run Altruist Insight on std](guides/altruist-insight-std.md)
   - [Linux BLE peripheral and mobile testing](guides/linux-ble.md)
 - [SDK crates](build/sdk-crates.md)
 

@@ -118,6 +118,12 @@ pub const AGS3871_CO: MeasurementId = MeasurementId(15);
 pub const RADSENS_RADIATION: MeasurementId = MeasurementId(16);
 /// `radsens.pulses`.
 pub const RADSENS_PULSES: MeasurementId = MeasurementId(17);
+/// `bme680.temperature`.
+pub const BME680_TEMPERATURE: MeasurementId = MeasurementId(18);
+/// `bme680.humidity`.
+pub const BME680_HUMIDITY: MeasurementId = MeasurementId(19);
+/// `bme680.pressure`.
+pub const BME680_PRESSURE: MeasurementId = MeasurementId(20);
 
 use ValueKind::{Location, Number};
 
@@ -142,6 +148,9 @@ pub const CATALOG: &[MeasurementDescriptor] = &[
     entry(15, "ags3871.co", Number, Unit::Ppm),
     entry(16, "radsens.radiation", Number, Unit::MicrosievertsPerHour),
     entry(17, "radsens.pulses", Number, Unit::Pulses),
+    entry(18, "bme680.temperature", Number, Unit::Celsius),
+    entry(19, "bme680.humidity", Number, Unit::Percent),
+    entry(20, "bme680.pressure", Number, Unit::Pascal),
 ];
 
 /// The descriptor of `id`, if it is cataloged.
@@ -196,6 +205,9 @@ mod tests {
             (15, "ags3871.co"),
             (16, "radsens.radiation"),
             (17, "radsens.pulses"),
+            (18, "bme680.temperature"),
+            (19, "bme680.humidity"),
+            (20, "bme680.pressure"),
         ];
         assert_eq!(CATALOG.len(), pinned.len());
         for (entry, (id, name)) in CATALOG.iter().zip(pinned) {
@@ -203,6 +215,7 @@ mod tests {
         }
         assert_eq!(LOCATION.0, 0);
         assert_eq!(RADSENS_PULSES.0, 17);
+        assert_eq!(BME680_PRESSURE.0, 20);
     }
 
     #[test]

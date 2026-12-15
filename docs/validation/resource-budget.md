@@ -398,7 +398,7 @@ The limits are in `firmwares/altruist-urban/src/logging.rs` (`QUEUE_DEPTH` 24 re
 **Flash.** ESP32-C3 (4 MB): `rohi-log` is 128 KiB (`0x20000`) at `0x20000`, right after the configuration region; 32 sectors of 4 KiB,
 30 for the ring and the last two for the format header; with 8 KiB segments it retains 15 full segments (120 KiB; 98 to 116 KiB of text
 lines on an emulated medium, 80 to 160 B lines, see `the_esp32c3_log_retention_is_measured`). The `factory` partition follows at `0x40000` and is
-`0x3C0000` B (it ends the flash). ESP32-C6 (8 MB): `factory` is `0x6E0000` B at `0x20000` and `rohi-log` is the last partition, 1 MiB at `0x700000`,
+`0x3C0000` B (it ends the flash). ESP32-C6 (8 MB): `rohi-log` is 1 MiB at `0x20000`, right after the configuration region, and `factory` is `0x6E0000` B at `0x120000`,
 256 sectors, 254 for the ring. On both chips the app area starts and ends on a 64 KiB boundary, for future A/B OTA slots (#29; not implemented). `scripts/image-fits.sh <chip>` (CI job Firmware) runs `espflash save-image`, which
 refuses an image that does not fit: the ESP32-C3 `firmware`-profile image was 1 361 472 B of the former 3 538 944 B (`0x360000`) `factory` partition (38.5 %;
 the partition is now `0x3C0000`, 3 932 160 B), the ESP32-C6 `release` image 1 845 552 B of 7 208 960 B (25.6 %); the C3 partition holds the image

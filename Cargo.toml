@@ -10,11 +10,14 @@ rust-version = "1.99.1"
 [workspace]
 members = ["crates/*", "firmwares/*", "tools/*", "examples"]
 # Host commands (`cargo test`, `cargo clippy`) cover the portable crates, the
-# desktop tools and the portable firmware compositions. Urban's host platform is
+# desktop tools and the portable Urban composition. Urban's host platform is
 # built with `--features std,std-ws,sensor-simulator`; its ESP platform and the
 # examples are built per chip, see the `check-*` / `build-*` aliases in
-# `.cargo/config.toml`.
-default-members = ["crates/*", "tools/*", "firmwares/altruist-urban", "firmwares/altruist-insight"]
+# `.cargo/config.toml`. `altruist-insight` selects the ESP32-C6 platform by default, so it is
+# not a default member: its host platform is built with
+# `--no-default-features --features insight-wall,std,std-ws,sensor-simulator` and its
+# firmware with `cargo check-insight` / `cargo build-insight`.
+default-members = ["crates/*", "tools/*", "firmwares/altruist-urban"]
 resolver = "2"
 
 [workspace.dependencies]

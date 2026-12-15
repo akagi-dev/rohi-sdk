@@ -178,7 +178,7 @@
 //!   0x0f000  phy_init   0x1000
 //!   0x10000  rohi-cfg   0x4000   <- FlashRegion: slot A (8 KiB) | slot B (8 KiB)
 //!   ESP32-C3 (4 MB): 0x20000 rohi-log 0x20000 (the persistent log ring, rohi-logging), 0x40000 factory 0x3C0000
-//!   ESP32-C6 (8 MB): 0x20000 factory 0x6E0000, 0x700000 rohi-log 0x100000 (the last partition)
+//!   ESP32-C6 (8 MB): 0x20000 rohi-log 0x100000, 0x120000 factory 0x6E0000
 //! ```
 //!
 //! | Crate | Role |

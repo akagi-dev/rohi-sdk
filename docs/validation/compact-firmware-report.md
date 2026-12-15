@@ -94,7 +94,7 @@ Layout, right after the configuration region (this deliberately differs from the
 | `rohi-log` | `0x20000` | `0x20000` (128 KiB, 32 sectors: 30 for the ring, 2 for the format header) |
 | `factory` | `0x40000` | `0x3C0000` (ends the flash, both ends 64 KiB aligned) |
 
-The ESP32-C6 is unchanged (`factory` at `0x20000`, `rohi-log` the last 1 MiB). The ring has 15 segments of 8 KiB (120 KiB). A
+The ESP32-C6 has the same order since its log moved right after `rohi-cfg` (`rohi-log` at `0x20000`, 1 MiB; `factory` at `0x120000`). The ring has 15 segments of 8 KiB (120 KiB). A
 device flashed with an earlier layout must be reflashed with the new table (the app moves) and the first start **formats the
 `rohi-log` region only**: nothing is migrated and the old archive is discarded (host tests: a format cut at every erase and write
 leaves the neighbours, here the application and the configuration, byte for byte as they were).

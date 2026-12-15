@@ -1,5 +1,10 @@
 # Altruist Insight, ESP32-C6-WROOM-1-N8 (8 MiB flash).
-# No persistent log partition: logging is RAM-only.
+# `rohi-cfg` is the ROHI configuration region: two 8 KiB A/B slots.
+# Its size must match `rohi_config_esp::layout::REGION_SIZE`.
+# `rohi-log` is the persistent log: 1 MiB right after `rohi-cfg`, 256 sectors of
+# 4 KiB (a ring and two format header sectors). Its size must match
+# `rohi_config_esp::layout::LOG_REGION_SIZE_ESP32C6`.
 # Name, Type, SubType, Offset, Size, Flags
-rohi-cfg, data, undefined, 0x10000, 0x4000,
-factory, app, factory, 0x20000, 0x7E0000,
+rohi-cfg, data, 0x40, 0x10000, 0x4000,
+rohi-log, data, 0x40, 0x20000, 0x100000,
+factory, app, factory, 0x120000, 0x6E0000,

@@ -16,54 +16,193 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-use core::fmt::Debug;
+//! Local control plane: the Altruist Insight side of `rohi-control`.
+//!
+//! ```text
+//! control link (BLE and/or WebSocket on ESP and `std`) -> rohi-control
+//!                                                              |
+//!                                             InsightDevice (this module)
+//!                          config sections: wifi, network, ble, connectivity, location, time, logging,
+//!                                           control (std platform only)
+//!                          status: wifi, network, ble, connectivity, location, time,
+//!                                  sensors, identity, logging, system,
+//!                                  control
+//!                          actions: wifi, identity, logging (read, download, clear),
+//!                                   system (reboot, factory_reset),
+//!                                   control (ws_generate_psk)
+//! ```
+//!
+//! The registries only talk to runtime handles; they never own a store, a flash
+//! region or the radio. Adding a config section means adding its binding to
+//! `firmware_configs!` in [`crate::config`], which generates the section tuple
+//! and its construction. Adding a service means adding its instance to
+//! [`InsightServices`] and to the tuple of every capability it has, the status
+//! tuple if it implements `Status` and the action tuple if it implements
+//! `Action`: the Embassy control task needs the concrete type, so the types and
+//! the values of the tuples stay explicit. The protocol and the `rohi` tool
+//! need no change.
+//!
+//! The composition is generic over the IP backend `I`, the BLE probe `B` and the
+//! `logging` service `L` of the platform; the link, its task, the log storage and
+//! the static storage of the services are the platform's.
+
+use core::cell::Cell;
+
+use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Delay;
-use rohi_sdk::config::ConfigStorage;
-use rohi_sdk::control::{Device, DeviceInfo};
+use rohi_sdk::control::{ControlAccess, Device, DeviceInfo};
 use rohi_sdk::crash::Report;
-use rohi_sdk::identity::IdentityService;
-use rohi_sdk::net::{BleProbe, HeapStats, WirelessProbe, WirelessService};
+use rohi_sdk::endpoints::{ControlService, PSK_LEN, PskStore, PskStoreError, WsPskSection};
+use rohi_sdk::identity::{Identity, IdentityService, IdentityStore, IdentityStoreError, PublicKey};
+use rohi_sdk::location::LocationService;
+use rohi_sdk::net::{BleProbe, IpBackend, NetworkHandle, WirelessService};
 use rohi_sdk::sensors::SensorsService;
-use rohi_sdk::service::{FactoryReset, Startup, Statuses};
+use rohi_sdk::service::{
+    Action, ActionRegistry, ConfigError as RegistryError, ConfigRegistry, FactoryReset, Startup,
+    Status, StatusSet, Statuses,
+};
 use rohi_sdk::system::{SystemError, SystemPlatform, SystemService};
-use rohi_sdk::time::{Clock, EmbassyClock};
+use rohi_sdk::time::EmbassyClock;
 use static_cell::StaticCell;
 
-use crate::config::{Configuration, Registry};
-use crate::{RawMutex, logging, runtime};
+use crate::config::{
+    ConfigHandle, ConfigSections, ServiceError as ConfigError, StorageConfig, config_sections,
+    maintenance,
+};
+use crate::identity::IdentityHandle;
+use crate::tasks::RawMutex;
+use crate::tasks::store;
+use crate::{connectivity, location, net, sensor, telemetry, time};
 
-/// Platform hooks for the existing system service.
-pub struct Platform<S: ConfigStorage + 'static> {
-    /// The owner of the configuration region.
-    pub config: &'static Configuration<S>,
-    /// Requests a deferred platform reset.
-    pub reboot: fn(),
-    /// Returns reset and retained panic diagnostics, if available.
-    pub boot_report: fn() -> Option<Report>,
-}
+/// The identity section behind the configuration owner task.
+pub struct StoredIdentity(IdentityHandle);
 
-type Wireless<B> = Startup<WirelessService<'static, RawMutex, Delay, EmbassyClock, HeapProbe, B>>;
+impl IdentityStore for StoredIdentity {
+    async fn public_key(&self) -> Result<Option<PublicKey>, IdentityStoreError> {
+        self.0.public_key().await.map_err(identity_error)
+    }
 
-/// Reports wireless heap statistics with the `esp32c6` feature; otherwise unavailable.
-pub struct HeapProbe;
+    async fn store(&self, identity: &Identity) -> Result<(), IdentityStoreError> {
+        self.0.store(identity).await.map_err(identity_error)
+    }
 
-impl WirelessProbe for HeapProbe {
-    fn heap(&self) -> Option<HeapStats> {
-        #[cfg(feature = "esp32c6")]
-        {
-            Some(rohi_sdk::esp::net::wireless_heap().stats())
-        }
-        #[cfg(not(feature = "esp32c6"))]
-        {
-            None
-        }
+    async fn erase(&self) -> Result<(), IdentityStoreError> {
+        self.0.erase().await.map_err(identity_error)
     }
 }
 
-impl<S: ConfigStorage + 'static> SystemPlatform for Platform<S>
-where
-    S::Error: Debug,
-{
+fn identity_error(error: ConfigError) -> IdentityStoreError {
+    match error {
+        ConfigError::Unavailable(_) => IdentityStoreError::Unavailable,
+        _ => IdentityStoreError::Internal,
+    }
+}
+
+/// The access state of the control plane: the mode of the WebSocket endpoint, whether a
+/// pre-shared key is provisioned, and the state and counters of the endpoints. The configuration
+/// owner publishes into it, the control worker reads it, and the `control` service reports it.
+pub static ACCESS: crate::tasks::OnDemand<ControlAccess> = crate::tasks::OnDemand::new();
+
+/// The random source of the PSK handshake, set by the platform before the control
+/// plane starts. Without one no WebSocket client can complete the handshake.
+type EntropySource = fn(&mut [u8]) -> bool;
+
+static ENTROPY: BlockingMutex<CriticalSectionRawMutex, Cell<Option<EntropySource>>> =
+    BlockingMutex::new(Cell::new(None));
+
+fn access_entropy(dst: &mut [u8]) -> bool {
+    ENTROPY.lock(Cell::get).is_some_and(|source| source(dst))
+}
+
+/// The access state of the control plane, see [`ACCESS`].
+pub fn access() -> &'static ControlAccess {
+    ACCESS.get(|| ControlAccess::new(access_entropy))
+}
+
+/// Sets the cryptographic random source of the PSK handshake. It must return
+/// `false` rather than weak bytes.
+pub fn set_access_entropy(source: fn(&mut [u8]) -> bool) {
+    ENTROPY.lock(|cell| cell.set(Some(source)));
+}
+
+/// The pre-shared key section behind the configuration owner task.
+pub struct StoredPsk(ConfigHandle);
+
+impl PskStore for StoredPsk {
+    async fn store(&self, key: &[u8; PSK_LEN]) -> Result<(), PskStoreError> {
+        // The section wipes itself when it is dropped, at the end of this call.
+        let section = WsPskSection::new(*key);
+        self.0.set(&section).await.map_err(psk_error)
+    }
+}
+
+fn psk_error(error: ConfigError) -> PskStoreError {
+    match error {
+        ConfigError::Unavailable(_) => PskStoreError::Unavailable,
+        _ => PskStoreError::Internal,
+    }
+}
+
+// The active key is published only to builds with a WebSocket endpoint.
+#[cfg(any(feature = "std-ws", feature = "esp"))]
+static WS_KEY: BlockingMutex<CriticalSectionRawMutex, Cell<Option<[u8; PSK_LEN]>>> =
+    BlockingMutex::new(Cell::new(None));
+
+/// Replaces the key of the WebSocket frontend: the stored one when committed or loaded, a key given on
+/// the command line, or none.
+#[cfg(any(feature = "std-ws", feature = "esp"))]
+pub fn set_ws_key(key: Option<[u8; PSK_LEN]>) {
+    use zeroize::Zeroize as _;
+
+    let mut old = WS_KEY.lock(|cell| cell.replace(key));
+    old.zeroize();
+}
+
+/// The [`PskSource`](rohi_sdk::ws::PskSource) of the WebSocket endpoint.
+#[cfg(any(feature = "std-ws", feature = "esp"))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WsKey;
+
+#[cfg(any(feature = "std-ws", feature = "esp"))]
+impl rohi_sdk::ws::PskSource for WsKey {
+    fn psk(&self) -> Option<[u8; PSK_LEN]> {
+        WS_KEY.lock(Cell::get)
+    }
+}
+
+/// The config sections of the device plus the factory reset of the storage
+/// behind them.
+pub type InsightConfig = StorageConfig<ConfigSections>;
+
+/// The config sections, owned by the control plane.
+static SECTIONS: StaticCell<ConfigSections> = StaticCell::new();
+
+/// The services of the device, by capability.
+type InsightWireless<B> =
+    Startup<WirelessService<'static, RawMutex, Delay, EmbassyClock, net::Probe, B>>;
+type InsightConnectivity = connectivity::InsightConnectivity;
+type InsightLocation = LocationService<'static, RawMutex>;
+type InsightSensors = SensorsService<'static, RawMutex>;
+type InsightIdentity = IdentityService<StoredIdentity>;
+type InsightSystem = SystemService<InsightSystemPlatform>;
+type InsightControl = ControlService<'static, StoredPsk>;
+type InsightTelemetry = telemetry::InsightTelemetry;
+
+/// What the `system` service needs from the Altruist Insight: the deferred reboot
+/// of the platform and the storage-aware factory reset of the configuration.
+///
+/// The factory reset is that of [`InsightConfig`]: it formats the whole
+/// configuration region, so the identity, the overrides and the sections this
+/// firmware does not know go away, while the log partition and the rest of the
+/// flash stay. It never reboots; `system.reboot` does.
+pub struct InsightSystemPlatform {
+    config: InsightConfig,
+    reboot: fn(),
+    boot_report: fn() -> Option<Report>,
+}
+
+impl SystemPlatform for InsightSystemPlatform {
     fn schedule_reboot(&self) -> Result<(), SystemError> {
         (self.reboot)();
         Ok(())
@@ -73,218 +212,231 @@ where
         self.config
             .factory_reset()
             .await
-            .map_err(|_| SystemError::Unavailable)
+            .map_err(|error| match error {
+                RegistryError::Unavailable => SystemError::Unavailable,
+                _ => SystemError::Internal,
+            })
     }
 
     fn boot_report(&self) -> Option<Report> {
         (self.boot_report)()
     }
+
+    fn boot_count(&self) -> Option<u32> {
+        crate::config::boot_count()
+    }
 }
 
-/// One instance of every service, shared by the action and status registries.
-pub struct Services<S: ConfigStorage + 'static, B: BleProbe + 'static> {
-    sensors: SensorsService<'static, RawMutex>,
-    scd41: crate::sensor::Scd41Service<'static>,
-    bme680: crate::sensor::Bme680Service<'static>,
-    logging: logging::Service,
-    identity: IdentityService<&'static Configuration<S>>,
-    wireless: Wireless<B>,
-    time: Startup<crate::time::TimeStatus>,
-    system: SystemService<Platform<S>>,
-}
-
-/// The status services; constructing `Statuses` checks schema capacity.
-pub type StatusServices<S, B> = (
-    &'static SensorsService<'static, RawMutex>,
-    &'static crate::sensor::Scd41Service<'static>,
-    &'static crate::sensor::Bme680Service<'static>,
-    &'static logging::Service,
-    &'static IdentityService<&'static Configuration<S>>,
-    &'static Wireless<B>,
-    &'static Startup<crate::time::TimeStatus>,
-    &'static SystemService<Platform<S>>,
-);
-/// Read-only sensor actions plus wireless, identity, logging and system actions.
-pub type Actions<S, B> = (
-    &'static SensorsService<'static, RawMutex>,
-    &'static logging::Service,
-    &'static IdentityService<&'static Configuration<S>>,
-    &'static Wireless<B>,
-    &'static SystemService<Platform<S>>,
-);
-/// The portable control backend.
-pub type InsightDevice<S, B> =
-    Device<Registry<S>, Statuses<RawMutex, StatusServices<S, B>>, Actions<S, B>>;
-
-/// Composes the standard services over runtime handles.
+/// The instances of the services of the device.
 ///
-/// `slot` is initialized once per boot. Sensing and all control
-/// services are usable without an identity, IP address or synchronized time.
-pub fn device<S: ConfigStorage + 'static, B: BleProbe + 'static>(
-    slot: &'static StaticCell<Services<S, B>>,
-    platform: Platform<S>,
-    ble: B,
-    network_failed: bool,
-    time_failed: bool,
-) -> InsightDevice<S, B>
+/// Each service is created once and referenced by the registries of the
+/// capabilities it has, so that no registry owns or copies a service.
+pub struct InsightServices<B, L> {
+    wireless: InsightWireless<B>,
+    connectivity: InsightConnectivity,
+    location: InsightLocation,
+    sensors: InsightSensors,
+    scd41: sensor::Scd41Service<'static>,
+    bme680: sensor::Bme680Service<'static>,
+    identity: InsightIdentity,
+    telemetry: InsightTelemetry,
+    logging: L,
+    system: InsightSystem,
+    control: InsightControl,
+}
+
+/// The services that report status. The `time` service is the time runtime
+/// itself.
+pub type InsightStatusServices<B, L> = (
+    &'static InsightWireless<B>,
+    &'static InsightConnectivity,
+    &'static InsightLocation,
+    &'static time::Time,
+    &'static InsightSensors,
+    &'static sensor::Scd41Service<'static>,
+    &'static sensor::Bme680Service<'static>,
+    &'static InsightIdentity,
+    &'static InsightTelemetry,
+    &'static L,
+    &'static InsightSystem,
+    &'static InsightControl,
+);
+
+/// The status registry of the device.
+pub type InsightStatuses<B, L> = Statuses<RawMutex, InsightStatusServices<B, L>>;
+
+/// The services that offer actions.
+pub type InsightActions<B, L> = (
+    &'static InsightSensors,
+    &'static InsightWireless<B>,
+    &'static InsightIdentity,
+    &'static InsightTelemetry,
+    &'static InsightConnectivity,
+    &'static L,
+    &'static InsightSystem,
+    &'static InsightControl,
+);
+
+/// The control backend of the Altruist Insight over the BLE probe `B` of the
+/// platform.
+pub type InsightDevice<B, L> = Device<InsightConfig, InsightStatuses<B, L>, InsightActions<B, L>>;
+
+/// The static slot of the service instances of the platform.
+pub type ServicesSlot<B, L> = StaticCell<InsightServices<B, L>>;
+
+fn uptime_ms() -> u64 {
+    time::service().monotonic_now().millis
+}
+
+/// What the platform brings to the device of [`device`].
+pub struct Platform<I: 'static, B: 'static, L: 'static> {
+    /// Firmware name and board, reported by `GetInfo`.
+    pub info: DeviceInfo,
+    /// The slot of the service instances, a `static` of the platform.
+    pub services: &'static ServicesSlot<B, L>,
+    /// The IP data plane; `None` tells that the network runtime did not
+    /// start: the `wireless` service then reports a failed start instead of
+    /// looking disabled.
+    pub network: Option<NetworkHandle<'static, I>>,
+    /// The probe of the wireless heap, if the platform has one.
+    pub heap: Option<fn() -> rohi_sdk::net::HeapStats>,
+    /// The view of the control link (BLE: the peripheral) for the `wireless`
+    /// service.
+    pub ble: B,
+    /// The `logging` service of the platform: its runtime owns the log storage.
+    pub logging: L,
+    /// Schedules the reset of the device for `system.reboot`, see
+    /// [`crate::reboot`].
+    pub reboot: fn(),
+    /// Entropy for the nonces of encrypted telemetry sections.
+    pub entropy: connectivity::EntropyFn,
+    /// Why the device started and what its last panic was, for the `system`
+    /// status; `None` on a platform that keeps no crash record.
+    pub boot_report: fn() -> Option<Report>,
+}
+
+/// The device over the runtime handles of the firmware.
+pub fn device<I, B, L>(
+    platform: Platform<I, B, L>,
+    config: ConfigHandle,
+    identity: IdentityHandle,
+) -> InsightDevice<B, L>
 where
-    S::Error: Debug,
+    I: IpBackend + 'static,
+    B: BleProbe + 'static,
+    L: Status + Action + 'static,
 {
-    let owner = platform.config;
-    let services: &'static Services<S, B> = slot.init(Services {
-        sensors: SensorsService(runtime::measurements()),
-        scd41: crate::sensor::Scd41Service(runtime::measurements()),
-        bme680: crate::sensor::Bme680Service(runtime::measurements()),
-        logging: logging::LOGGING.service(),
-        identity: IdentityService(owner),
+    // Two services with one id would route requests to the wrong service; this
+    // is a build error already in `cargo check`.
+    const {
+        assert!(<InsightStatusServices<B, L> as StatusSet<RawMutex>>::IDS_UNIQUE);
+        assert!(<InsightActions<B, L> as ActionRegistry>::IDS_UNIQUE);
+    }
+    let Platform {
+        info,
+        services,
+        network,
+        heap,
+        ble,
+        logging,
+        reboot: reboot_fn,
+        entropy,
+        boot_report,
+    } = platform;
+    let network_failed = network.is_none();
+    let sections: &'static ConfigSections = SECTIONS.init(config_sections(config));
+    let storage_config = StorageConfig::new(sections, maintenance());
+    let services: &'static InsightServices<B, L> = services.init(InsightServices {
         wireless: Startup::new(
-            WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, HeapProbe, ble),
+            WirelessService::new(
+                net::handle(),
+                Delay,
+                EmbassyClock,
+                net::Probe::new(heap),
+                ble,
+            ),
             network_failed,
         ),
-        time: Startup::new(crate::time::TimeStatus, time_failed),
-        system: SystemService(platform),
+        connectivity: connectivity::service(
+            config,
+            connectivity::packets(store::handle(), entropy),
+        ),
+        location: LocationService(location::shared()),
+        sensors: SensorsService(store::handle()),
+        scd41: sensor::Scd41Service(store::handle()),
+        bme680: sensor::Bme680Service(store::handle()),
+        identity: IdentityService(StoredIdentity(identity)),
+        telemetry: telemetry::service(config),
+        logging,
+        system: SystemService(InsightSystemPlatform {
+            config: storage_config,
+            reboot: reboot_fn,
+            boot_report,
+        }),
+        control: ControlService::new(access(), StoredPsk(config)),
     });
     Device::new(
-        DeviceInfo {
-            firmware: "altruist-insight",
-            board: "insight-esp32c6",
-            build: concat!("insight-esp32c6/", env!("CARGO_PKG_VERSION")),
-        },
+        info,
         uptime_ms,
-        Registry::new(owner),
-        Statuses::new((
-            &services.sensors,
-            &services.scd41,
-            &services.bme680,
-            &services.logging,
-            &services.identity,
-            &services.wireless,
-            &services.time,
-            &services.system,
-        )),
-        (
-            &services.sensors,
-            &services.logging,
-            &services.identity,
-            &services.wireless,
-            &services.system,
-        ),
+        storage_config,
+        Statuses::new(status_services(services)),
+        action_services(services),
     )
 }
 
-fn uptime_ms() -> u64 {
-    EmbassyClock.now().millis
+/// GATT layout of the ROHI Control Service, the same on every platform.
+pub const GATT: rohi_sdk::net::BleGattSpec = rohi_sdk::net::BleGattSpec {
+    service: rohi_sdk::ble::uuid::SERVICE_UUID,
+    rx: rohi_sdk::ble::uuid::RX_CHARACTERISTIC_UUID,
+    tx: rohi_sdk::ble::uuid::TX_CHARACTERISTIC_UUID,
+};
+
+/// BLE defaults of the Altruist Insight: the name is `ALTRUIST-INSIGHT-` and the
+/// last two bytes of the MAC until the `ble_name` field of the `wireless` section sets one.
+pub const BLE_CONFIG: rohi_sdk::net::BleConfig = rohi_sdk::net::BleConfig {
+    name_prefix: "ALTRUIST-INSIGHT",
+    name: None,
+    gatt: GATT,
+};
+
+/// [`BLE_CONFIG`] with the `ble_name` of the `wireless` section as the configuration
+/// owner published it at boot: the defaults, the firmware overrides and the
+/// stored overrides. Read once, when the peripheral starts. BLE control runs without
+/// pairing and without link encryption in this build.
+pub fn ble_config() -> rohi_sdk::net::BleConfig {
+    BLE_CONFIG.with_settings(&crate::bindings::ble_settings())
 }
 
-#[cfg(test)]
-mod tests {
-    extern crate std;
-    use super::*;
-    use core::sync::atomic::{AtomicU32, Ordering};
-    use embassy_futures::block_on;
-    use rohi_sdk::config::MemoryStorage;
-    use rohi_sdk::control::ControlBackend;
-    use rohi_sdk::service::{
-        ActionRegistry, ConfigRegistry, ServiceHealth, Status, StatusRegistry, service_id,
-    };
-    use std::boxed::Box;
+fn status_services<B: BleProbe + 'static, L: Status + Action + 'static>(
+    services: &'static InsightServices<B, L>,
+) -> InsightStatusServices<B, L> {
+    (
+        &services.wireless,
+        &services.connectivity,
+        &services.location,
+        time::service(),
+        &services.sensors,
+        &services.scd41,
+        &services.bme680,
+        &services.identity,
+        &services.telemetry,
+        &services.logging,
+        &services.system,
+        &services.control,
+    )
+}
 
-    static REBOOTS: AtomicU32 = AtomicU32::new(0);
-
-    struct Ble;
-    impl BleProbe for Ble {
-        fn state(&self) -> rohi_sdk::net::BleState {
-            rohi_sdk::net::BleState::Advertising
-        }
-    }
-
-    #[test]
-    fn composition_has_identity_but_sensing_needs_no_provisioning() {
-        let owner = Box::leak(Box::new(Configuration::open(
-            Some(MemoryStorage::<16384>::new()),
-            |_| {},
-        )));
-        let slot = Box::leak(Box::new(StaticCell::new()));
-        let device = device(
-            slot,
-            Platform {
-                config: owner,
-                reboot: || {
-                    REBOOTS.fetch_add(1, Ordering::SeqCst);
-                },
-                boot_report: || None,
-            },
-            Ble,
-            false,
-            false,
-        );
-        assert_eq!(device.device_info().firmware, "altruist-insight");
-        assert_eq!(device.config().section_count(), 2);
-        let statuses = device.statuses();
-        assert_eq!(statuses.service_count(), 8);
-        for name in [
-            "sensors", "scd41", "bme680", "logging", "identity", "wireless", "time", "system",
-        ] {
-            assert!(statuses.contains(service_id(name)));
-            assert!(statuses.schema(service_id(name)).is_some());
-        }
-        for name in ["connectivity", "telemetry"] {
-            assert!(!statuses.contains(service_id(name)));
-        }
-        assert_eq!(device.actions().service_count(), 5);
-        assert!(device.actions().contains(service_id("sensors")));
-        block_on(device.actions().invoke(service_id("system"), 1, &[])).unwrap();
-        assert_eq!(REBOOTS.load(Ordering::SeqCst), 1);
-        block_on(device.actions().invoke(service_id("system"), 2, &[])).unwrap();
-        assert_eq!(REBOOTS.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn failed_network_and_ntp_start_are_reported() {
-        let owner = Box::leak(Box::new(Configuration::<MemoryStorage<16384>>::open(
-            None,
-            |_| {},
-        )));
-        let services = Box::leak(Box::new(Services {
-            sensors: SensorsService(runtime::measurements()),
-            scd41: crate::sensor::Scd41Service(runtime::measurements()),
-            bme680: crate::sensor::Bme680Service(runtime::measurements()),
-            logging: logging::LOGGING.service(),
-            identity: IdentityService(&*owner),
-            wireless: Startup::new(
-                WirelessService::new(owner.wifi().handle(), Delay, EmbassyClock, HeapProbe, Ble),
-                true,
-            ),
-            time: Startup::new(crate::time::TimeStatus, true),
-            system: SystemService(Platform {
-                config: owner,
-                reboot: || {},
-                boot_report: || None,
-            }),
-        }));
-        assert_eq!(
-            block_on(services.wireless.summary()).health,
-            ServiceHealth::Error
-        );
-        assert_eq!(
-            block_on(services.time.summary()).health,
-            ServiceHealth::Error
-        );
-    }
-
-    #[test]
-    fn access_policy_preserves_transport_secret_rules() {
-        use rohi_sdk::control::{
-            AccessPolicy, AuthorizationPolicy, ControlAccess, LinkSecurity, Transport,
-        };
-        let access = ControlAccess::new(|_| false);
-        let policy = AccessPolicy::new(&access);
-        assert!(policy.protects_secrets(&LinkSecurity::new(Transport::Ble)));
-        assert!(!policy.protects_secrets(&LinkSecurity::new(Transport::Ws)));
-        assert!(policy.protects_secrets(&LinkSecurity {
-            encrypted: true,
-            authenticated: true,
-            ..LinkSecurity::new(Transport::Ws)
-        }));
-    }
+fn action_services<B: BleProbe + 'static, L: Status + Action + 'static>(
+    services: &'static InsightServices<B, L>,
+) -> InsightActions<B, L> {
+    (
+        &services.sensors,
+        &services.wireless,
+        &services.identity,
+        &services.telemetry,
+        &services.connectivity,
+        &services.logging,
+        &services.system,
+        &services.control,
+    )
 }

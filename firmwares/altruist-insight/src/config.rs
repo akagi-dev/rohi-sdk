@@ -16,1115 +16,1146 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-use core::fmt::Debug;
-use embassy_sync::mutex::Mutex;
-use rohi_sdk::config::{ConfigSection, ConfigStorage, ConfigStore, materialize};
-use rohi_sdk::identity::{Identity, IdentityStore, IdentityStoreError, PublicKey};
-use rohi_sdk::logging::{LoggingConfig, LoggingOverrides};
-use rohi_sdk::net::{BleSettings, WifiHandle, WifiShared, WirelessConfig, WirelessOverrides};
-use rohi_sdk::service::{
-    Config, ConfigError, ConfigRegistry, FactoryReset, Mutation, Patched, Section, SectionInfo,
-    SectionSchema, SectionStore, SectionValues, StoreError,
-};
+//! Persistent configuration service.
+//!
+//! The [`ConfigStore`] on the configuration flash region has exactly one
+//! owner: the [`ConfigOwner`] that the platform runs in its configuration task
+//! (see [`ConfigOwner::run`]). Everything else (the
+//! Wi-Fi boot logic today, the control layer later) talks to it through the
+//! cloneable [`ConfigHandle`] and a bounded request channel, so nothing outside
+//! this module touches the raw configuration flash and there is no global
+//! mutable store.
+//!
+//! ```text
+//! caller -> ConfigHandle -> requests (bounded) -> config task -> ConfigStore -> flash
+//!        <-                 responses            <-
+//! ```
+//!
+//! Feature code defines its own `ConfigSection` types and uses the typed
+//! [`ConfigHandle::get`], [`ConfigHandle::set`] and [`ConfigHandle::remove`].
+//! Committed-but-corrupted configuration never looks like an empty one: the
+//! service then reports [`Unavailable`] for every request instead of pretending
+//! nothing was provisioned. The only way out is the explicit, separate
+//! [`StorageMaintenance::format_storage`]: it formats the region and the service
+//! becomes ready with an empty store.
+//!
+//! There is deliberately no generic "erase every section" operation on
+//! [`ConfigHandle`]: ordinary configuration maintenance (`remove` of one
+//! section) must never touch unrelated or future protected sections such as an
+//! identity. The full factory reset is an explicit operation of its
+//! own, reached through the `system.factory_reset` action: [`StorageMaintenance::factory_reset`] formats the whole region.
+//!
+//! The published value is always `C::default() + firmware overrides + stored
+//! user overrides` (see [`crate::bindings`], [`materialize`]), also for a section
+//! that is not stored: a removal publishes the firmware overrides alone.
+//!
+//! Persistent configuration is *state*. The sections and their consumers are
+//! listed once, by the [`firmware_configs!`](crate::firmware_configs)
+//! declaration at the end of this module, with one [`crate::bindings`] binding
+//! per section. After the owner task committed (or removed) a section it hands
+//! the effective value to the consumer of its binding, synchronously, in the
+//! same task step as the commit: the Wi-Fi manager gets the desired Wi-Fi and
+//! IPv4 configuration, the shared location is updated for the telemetry frames
+//! and the `location` service, the telemetry and NTP tasks are signalled and
+//! restart with the new values, the identity updates the signer. A
+//! restart-required section (`control`) is only published at boot: a later commit only
+//! persists it, so it applies as a whole after a reboot. The `wireless` section is the one
+//! exception: its Wi-Fi and IP fields apply right after a commit and only the BLE name, read
+//! once when the peripheral starts, waits for a reboot; it is reported as restart-required. The same step,
+//! with the same firmware overrides, runs once at boot for every section and
+//! after a factory reset. There is no `.await` between commit and
+//! publication, so a caller that is cancelled while waiting for the response
+//! cannot leave a stored configuration unknown to the runtime.
+//!
+//! Flash erase and programming are synchronous. On the ESP, `esp-storage` runs
+//! them in a critical section with the flash cache disabled, so an update stalls
+//! the whole CPU (each 4 KiB sector erase takes tens of milliseconds), not only
+//! this task. Another executor or priority would not help; configuration
+//! updates are rare and must not be issued from timing-critical paths.
+//!
+//! The owner is generic over the [`ConfigStorage`] backend, so the same logic
+//! runs on the ESP flash and on the file-backed flash of the `std` platform.
+//! The backend error is erased into a [`StorageFault`] at the owner boundary,
+//! which keeps [`ConfigHandle`] and everything that holds it non-generic.
 
-use crate::{RawMutex, logging};
+use core::fmt;
+use core::sync::atomic::{AtomicU32, Ordering};
 
-/// Sensors expected by Insight, independent of runtime detection.
+/// Sensors expected by this firmware, independent of runtime detection.
+#[cfg(any(not(feature = "std"), feature = "sensor-simulator"))]
 pub const SENSOR_INVENTORY: &[rohi_sdk::sensors::SensorKind] = &[
     rohi_sdk::sensors::SensorKind::Scd4x,
     rohi_sdk::sensors::SensorKind::Bme680,
 ];
 
-enum State<S: ConfigStorage> {
-    Ready(ConfigStore<S>),
-    Failed(S),
-    Missing,
-}
+/// The host firmware without simulated sensors expects no sensors.
+#[cfg(all(feature = "std", not(feature = "sensor-simulator")))]
+pub const SENSOR_INVENTORY: &[rohi_sdk::sensors::SensorKind] = &[];
 
-/// Owns the configuration region and atomically publishes committed settings.
+use embassy_sync::channel::Channel;
+use embassy_sync::mutex::Mutex;
+use heapless::String;
+use log::{error, info, warn};
+use rohi_sdk::config::{
+    ConfigError, ConfigOpenState, ConfigSection, ConfigStorage, ConfigStore, Corruption,
+    EncodeError, HasOverrides, MAX_SECTION_PAYLOAD, SectionError, SectionId, materialize,
+};
+
+use rohi_sdk::service::{
+    Config, ConfigError as RegistryError, ConfigRegistry, FactoryReset, Mutation, Patched,
+    SectionInfo, SectionSchema, SectionValues,
+};
+
+#[cfg(any(feature = "std-ws", feature = "esp"))]
+use crate::bindings::ControlBinding;
+use crate::bindings::{
+    Binding, ConfigRuntime, IdentityBinding, LocationBinding, LoggingBinding, PrivateBinding,
+    TimeBinding, WirelessBinding, WsPskBinding,
+};
+use crate::connectivity::ConnectivityBinding;
+use crate::tasks::RawMutex;
+use crate::telemetry::TelemetryBinding;
+
+/// The section that keeps the boot counter: four little-endian bytes. It is no
+/// configuration of a service: nothing registers or shows it, the `system`
+/// status reports its value.
+const BOOT_COUNT_ID: SectionId = SectionId::from_name("BootCount");
+const BOOT_COUNT_VERSION: u16 = 1;
+
+/// Starts of the device, this one included; 0 until the owner has counted it.
+static BOOT_COUNT: AtomicU32 = AtomicU32::new(0);
+
+/// How many times the device has started, counting this start; `None` when
+/// the configuration storage could not be read at boot.
 ///
-/// The lock is async, but flash operations and publication are synchronous
-/// inside it. Cancellation cannot separate a successful commit from publication.
-/// After a failed commit the store is reopened and its effective settings
-/// republished; an unreadable store is quarantined and runtime defaults apply.
-/// A corrupt region remains unavailable until an explicit factory reset.
-pub struct Configuration<S: ConfigStorage> {
-    state: Mutex<RawMutex, State<S>>,
-    publish: fn(LoggingConfig),
-    wifi: WifiShared<RawMutex>,
-    ble: BleSettings,
+/// The configuration owner increments and stores it in
+/// [`ConfigOwner::publish_boot`], once per start, and keeps it across a factory
+/// reset, so no two starts share a value. It is the `boot_count` of the
+/// `system` status. It is not the session of the log tail, which must not
+/// depend on storage that can fail (see `crate::logging`).
+pub fn boot_count() -> Option<u32> {
+    match BOOT_COUNT.load(Ordering::Relaxed) {
+        0 => None,
+        count => Some(count),
+    }
 }
 
-impl<S: ConfigStorage> Configuration<S>
+// Counts this start. A counter that cannot be read starts again from 1, which
+// can repeat an earlier value; the log tail does not use it (its session is a
+// fresh token of every start), so nothing but the reported number is affected.
+fn count_boot<S: ConfigStorage>(store: &mut ConfigStore<S>)
 where
-    S::Error: Debug,
+    S::Error: fmt::Debug,
 {
-    /// Opens storage, retaining failed media for explicit factory reset.
-    ///
-    /// `None` represents an absent partition. Unavailable or invalid settings
-    /// publish the firmware defaults without erasing any stored bytes.
-    pub fn open(storage: Option<S>, publish: fn(LoggingConfig)) -> Self {
-        let mut state = match storage {
-            Some(storage) => match ConfigStore::try_open(storage) {
-                Ok(store) => State::Ready(store),
-                Err(failure) => {
-                    log::error!(target: "config", "Storage unavailable (err={:?})", failure.error);
-                    State::Failed(failure.storage)
-                }
-            },
-            None => State::Missing,
-        };
-        let mut effective = logging::INITIAL;
-        if let State::Ready(store) = &mut state {
-            match store.get::<LoggingOverrides>() {
-                Ok(user) => {
-                    let candidate = materialize::<LoggingConfig>(
-                        &logging::overrides(),
-                        &user.unwrap_or_default(),
-                    );
-                    if Config::validate(&candidate).is_ok() {
-                        effective = candidate;
-                    } else {
-                        log::warn!(target: "config", "Stored logging settings invalid, using defaults");
-                    }
-                }
-                Err(error) => {
-                    log::warn!(target: "config", "Logging settings unavailable (err={error:?})");
-                }
-            }
+    let mut bytes = [0u8; 4];
+    let previous = match store.read_raw(BOOT_COUNT_ID, &mut bytes) {
+        Ok(Some(info)) if info.version == BOOT_COUNT_VERSION && info.length == bytes.len() => {
+            u32::from_le_bytes(bytes)
         }
-        publish(effective);
-        let mut wireless = WirelessConfig::default();
-        if let State::Ready(store) = &mut state {
-            match store.get::<WirelessOverrides>() {
-                Ok(user) => {
-                    let candidate = materialize::<WirelessConfig>(
-                        &WirelessOverrides::default(),
-                        &user.unwrap_or_default(),
-                    );
-                    if Config::validate(&candidate).is_ok() {
-                        wireless = candidate;
-                    } else {
-                        log::warn!(target: "config", "Stored wireless settings invalid, using defaults");
-                    }
-                }
-                Err(error) => {
-                    log::warn!(target: "config", "Wireless settings unavailable (err={error:?})");
-                }
-            }
+        Ok(_) => 0,
+        Err(error) => {
+            warn_boot_count("read", &error);
+            0
         }
-        let wifi = WifiShared::new();
-        wifi.handle().set_wifi_config(wireless.wifi());
-        wifi.handle().set_network_config(wireless.network());
+    };
+    let count = previous.saturating_add(1);
+    BOOT_COUNT.store(count, Ordering::Relaxed);
+    keep_boot_count(store);
+}
+
+// Writes the counter of this start into a store that was just formatted or
+// counted.
+fn keep_boot_count<S: ConfigStorage>(store: &mut ConfigStore<S>)
+where
+    S::Error: fmt::Debug,
+{
+    let Some(count) = boot_count() else {
+        return;
+    };
+    if let Err(error) = store.set_raw(BOOT_COUNT_ID, BOOT_COUNT_VERSION, &count.to_le_bytes()) {
+        warn_boot_count("write", &error);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn warn_boot_count(what: &str, error: &dyn fmt::Debug) {
+    warn!(target: "config", "Boot counter {what} failed ({error:?})");
+}
+
+/// A failure of the storage backend, as text: the backend error type does not
+/// leak into the runtime API.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StorageFault(String<48>);
+
+impl StorageFault {
+    fn of(error: &dyn fmt::Debug) -> Self {
+        use fmt::Write as _;
+        let mut text = String::new();
+        // A message that does not fit is cut, never dropped.
+        let _ = write!(text, "{error:?}");
+        Self(text)
+    }
+
+    /// The backend error, as its `Debug` text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A configuration store error with the backend error erased.
+pub type StoreFailure = ConfigError<StorageFault>;
+
+/// Erases the backend error of `error`.
+fn erase<E: fmt::Debug>(error: ConfigError<E>) -> StoreFailure {
+    match error {
+        ConfigError::Storage(error) => ConfigError::Storage(StorageFault::of(&error)),
+        ConfigError::Section(error) => ConfigError::Section(error),
+        ConfigError::InvalidStorage(reason) => ConfigError::InvalidStorage(reason),
+        ConfigError::CorruptStorage(reason) => ConfigError::CorruptStorage(reason),
+        ConfigError::SectionTooLarge { id, len, max } => {
+            ConfigError::SectionTooLarge { id, len, max }
+        }
+        ConfigError::StorageFull => ConfigError::StorageFull,
+        ConfigError::TooManySections => ConfigError::TooManySections,
+        ConfigError::EncodeMismatch { id } => ConfigError::EncodeMismatch { id },
+        ConfigError::VerifyFailed => ConfigError::VerifyFailed,
+        ConfigError::Encode(error) => ConfigError::Encode(error),
+        ConfigError::BufferTooSmall { required } => ConfigError::BufferTooSmall { required },
+    }
+}
+
+/// Why the configuration store is not usable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    /// The configuration region is missing or unusable (on the ESP: a wrong
+    /// partition table), with the reason.
+    Partition(&'static str),
+    /// The store could not be opened. [`ConfigError::CorruptStorage`] means
+    /// committed configuration exists but no slot is valid.
+    Open(StoreFailure),
+}
+
+impl Unavailable {
+    /// `true` if committed configuration exists but is unreadable.
+    pub fn is_corrupt(&self) -> bool {
+        matches!(self, Self::Open(ConfigError::CorruptStorage(_)))
+    }
+
+    /// The corruption reason, if the flash holds corrupted configuration.
+    pub fn corruption(&self) -> Option<Corruption> {
+        match self {
+            Self::Open(ConfigError::CorruptStorage(reason)) => Some(*reason),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Partition(reason) => write!(f, "configuration partition: {reason}"),
+            Self::Open(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+/// State of the configuration store as seen by the runtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfigStatus {
+    /// The store is serving requests; the current [`ConfigStore::state`].
+    Ready(ConfigOpenState),
+    /// Every request but [`StorageMaintenance::format_storage`] fails with
+    /// [`ServiceError::Unavailable`].
+    Unavailable(Unavailable),
+}
+
+/// Failure of a configuration request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceError {
+    Unavailable(Unavailable),
+    /// [`StorageMaintenance::format_storage`] refused: the store is healthy.
+    StorageHealthy,
+    Store(StoreFailure),
+    /// The stored section could not be decoded into the requested type.
+    Section(SectionError),
+    /// The value could not be encoded into a section payload.
+    Encode(EncodeError),
+    /// The owner task answered another request than the one asked; never
+    /// expected, reported instead of trusting the answer.
+    Protocol,
+}
+
+impl fmt::Display for ServiceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(reason) => write!(f, "configuration unavailable: {reason}"),
+            Self::StorageHealthy => f.write_str("configuration storage is healthy, not formatting"),
+            Self::Store(error) => write!(f, "{error}"),
+            Self::Section(error) => write!(f, "{error}"),
+            Self::Encode(error) => write!(f, "{error}"),
+            Self::Protocol => f.write_str("configuration owner answered another request"),
+        }
+    }
+}
+
+/// An encoded section payload crossing the request channel.
+#[derive(Clone)]
+struct Blob {
+    version: u16,
+    len: usize,
+    bytes: [u8; MAX_SECTION_PAYLOAD],
+}
+
+impl Blob {
+    const fn empty() -> Self {
         Self {
-            state: Mutex::new(state),
-            publish,
-            wifi,
-            ble: wireless.ble(),
+            version: 0,
+            len: 0,
+            bytes: [0; MAX_SECTION_PAYLOAD],
         }
     }
 
-    /// Returns the Wi-Fi manager's shared state.
-    pub fn wifi(&self) -> &WifiShared<RawMutex> {
-        &self.wifi
-    }
-
-    /// Returns the BLE settings applied at boot.
-    pub fn ble(&self) -> &BleSettings {
-        &self.ble
-    }
-
-    fn publish_wireless(&self, effective: &WirelessConfig) {
-        let wifi: WifiHandle<'_, RawMutex> = self.wifi.handle();
-        wifi.set_wifi_config(effective.wifi());
-        wifi.set_network_config(effective.network());
-    }
-
-    fn reconcile(&self, state: &mut State<S>) {
-        let State::Ready(store) = core::mem::replace(state, State::Missing) else {
-            return;
-        };
-        let mut store = match ConfigStore::try_open(store.into_storage()) {
-            Ok(store) => store,
-            Err(failure) => {
-                log::error!(target: "config", "Recovery failed (err={:?})", failure.error);
-                *state = State::Failed(failure.storage);
-                self.publish_unavailable();
-                return;
-            }
-        };
-        let values =
-            Self::read_effective_section::<LoggingOverrides>(&mut store).and_then(|logging| {
-                Self::read_effective_section::<WirelessOverrides>(&mut store)
-                    .map(|wireless| (logging, wireless))
-            });
-        match values {
-            Ok((logging, wireless)) => {
-                let logging = materialize::<LoggingConfig>(
-                    &logging::overrides(),
-                    &logging.unwrap_or_default(),
-                );
-                let wireless = materialize::<WirelessConfig>(
-                    &WirelessOverrides::default(),
-                    &wireless.unwrap_or_default(),
-                );
-                (self.publish)(if Config::validate(&logging).is_ok() {
-                    logging
-                } else {
-                    logging::INITIAL
-                });
-                self.publish_wireless(&if Config::validate(&wireless).is_ok() {
-                    wireless
-                } else {
-                    WirelessConfig::default()
-                });
-                *state = State::Ready(store);
-            }
-            Err(error) => {
-                log::error!(target: "config", "Recovery read failed (err={error:?})");
-                *state = State::Failed(store.into_storage());
-                self.publish_unavailable();
-            }
-        }
-    }
-
-    fn read_effective_section<T: ConfigSection>(
-        store: &mut ConfigStore<S>,
-    ) -> Result<Option<T>, rohi_sdk::config::ConfigError<S::Error>> {
-        match store.get::<T>() {
-            Err(rohi_sdk::config::ConfigError::Section(error)) => {
-                log::warn!(target: "config", "Section unreadable, using defaults (err={error:?})");
-                Ok(None)
-            }
-            result => result,
-        }
-    }
-
-    fn publish_unavailable(&self) {
-        (self.publish)(logging::INITIAL);
-        self.publish_wireless(&WirelessConfig::default());
-    }
-
-    /// Formats only the configuration region, including unknown sections.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Unavailable` for an absent region or a failed format. It never
-    /// reboots and never touches application flash or the volatile log.
-    pub async fn factory_reset(&self) -> Result<FactoryReset, ConfigError> {
-        let mut state = self.state.lock().await;
-        let storage = match core::mem::replace(&mut *state, State::Missing) {
-            State::Ready(store) => store.into_storage(),
-            State::Failed(storage) => storage,
-            State::Missing => return Err(ConfigError::Unavailable),
-        };
-        match ConfigStore::format(storage) {
-            Ok(store) => {
-                *state = State::Ready(store);
-                (self.publish)(logging::INITIAL);
-                self.publish_wireless(&WirelessConfig::default());
-                Ok(FactoryReset {
-                    restart_required: true,
-                })
-            }
-            Err(failure) => {
-                log::error!(target: "config", "Factory reset failed (err={:?})", failure.error);
-                *state = State::Failed(failure.storage);
-                self.publish_unavailable();
-                Err(ConfigError::Unavailable)
-            }
-        }
+    fn payload(&self) -> &[u8] {
+        &self.bytes[..self.len]
     }
 }
 
-impl<S: ConfigStorage> SectionStore<WirelessConfig> for &Configuration<S>
-where
-    S::Error: Debug,
-{
-    fn firmware_overrides(&self) -> WirelessOverrides {
-        WirelessOverrides::default()
-    }
-
-    async fn load(&self) -> Result<Option<WirelessOverrides>, StoreError> {
-        match &mut *self.state.lock().await {
-            State::Ready(store) => store.get().map_err(|_| StoreError::Internal),
-            _ => Err(StoreError::Unavailable),
-        }
-    }
-
-    async fn store(
-        &self,
-        user: &WirelessOverrides,
-        effective: &WirelessConfig,
-    ) -> Result<(), StoreError> {
-        let mut state = self.state.lock().await;
-        match &mut *state {
-            State::Ready(store) => {
-                if store.set(user).and_then(|()| store.refresh()).is_err() {
-                    self.reconcile(&mut state);
-                    return Err(StoreError::Internal);
-                }
-                self.publish_wireless(effective);
-                Ok(())
-            }
-            _ => Err(StoreError::Unavailable),
-        }
-    }
-
-    async fn remove(&self, effective: &WirelessConfig) -> Result<(), StoreError> {
-        let mut state = self.state.lock().await;
-        match &mut *state {
-            State::Ready(store) => {
-                if store
-                    .remove::<WirelessOverrides>()
-                    .and_then(|()| store.refresh())
-                    .is_err()
-                {
-                    self.reconcile(&mut state);
-                    return Err(StoreError::Internal);
-                }
-                self.publish_wireless(effective);
-                Ok(())
-            }
-            _ => Err(StoreError::Unavailable),
-        }
-    }
-
-    fn restart_required(&self) -> bool {
-        true
-    }
+// Boxing is not an option without a heap; the channels hold one message each.
+#[allow(clippy::large_enum_variant)]
+enum Command {
+    Status,
+    Get(SectionId),
+    Set { id: SectionId, blob: Blob },
+    Remove(SectionId),
+    FormatStorage,
+    FactoryReset,
 }
 
-impl<S: ConfigStorage> IdentityStore for &Configuration<S>
-where
-    S::Error: Debug,
-{
-    async fn public_key(&self) -> Result<Option<PublicKey>, IdentityStoreError> {
-        match &mut *self.state.lock().await {
-            State::Ready(store) => store
-                .get::<Identity>()
-                .map(|identity| identity.map(|identity| identity.public_key()))
-                .map_err(|_| IdentityStoreError::Internal),
-            _ => Err(IdentityStoreError::Unavailable),
-        }
-    }
-
-    async fn store(&self, identity: &Identity) -> Result<(), IdentityStoreError> {
-        let mut state = self.state.lock().await;
-        match &mut *state {
-            State::Ready(store) => match store.set(identity) {
-                Ok(()) => Ok(()),
-                Err(_) => {
-                    self.reconcile(&mut state);
-                    Err(IdentityStoreError::Internal)
-                }
-            },
-            _ => Err(IdentityStoreError::Unavailable),
-        }
-    }
-
-    async fn erase(&self) -> Result<(), IdentityStoreError> {
-        let mut state = self.state.lock().await;
-        match &mut *state {
-            State::Ready(store) => {
-                // Refresh even if absent: an interrupted erase may have left
-                // the identity in the fallback slot.
-                let result = store.remove::<Identity>().and_then(|()| store.refresh());
-                if result.is_err() {
-                    self.reconcile(&mut state);
-                    return Err(IdentityStoreError::Internal);
-                }
-                Ok(())
-            }
-            _ => Err(IdentityStoreError::Unavailable),
-        }
-    }
+#[allow(clippy::large_enum_variant)]
+enum Outcome {
+    Status(ConfigStatus),
+    Section(Blob),
+    NotFound,
+    Done,
+    Failed(ServiceError),
 }
 
-impl<S: ConfigStorage> SectionStore<LoggingConfig> for &Configuration<S>
-where
-    S::Error: Debug,
-{
-    fn firmware_overrides(&self) -> LoggingOverrides {
-        logging::overrides()
-    }
-
-    async fn load(&self) -> Result<Option<LoggingOverrides>, StoreError> {
-        match &mut *self.state.lock().await {
-            State::Ready(store) => store.get().map_err(|_| StoreError::Internal),
-            _ => Err(StoreError::Unavailable),
-        }
-    }
-
-    async fn store(
-        &self,
-        user: &LoggingOverrides,
-        effective: &LoggingConfig,
-    ) -> Result<(), StoreError> {
-        let mut state = self.state.lock().await;
-        match &mut *state {
-            State::Ready(store) => {
-                if store.set(user).is_err() {
-                    self.reconcile(&mut state);
-                    return Err(StoreError::Internal);
-                }
-                (self.publish)(*effective);
-                Ok(())
-            }
-            _ => Err(StoreError::Unavailable),
-        }
-    }
-
-    async fn remove(&self, effective: &LoggingConfig) -> Result<(), StoreError> {
-        let mut state = self.state.lock().await;
-        match &mut *state {
-            State::Ready(store) => {
-                if store.remove::<LoggingOverrides>().is_err() {
-                    self.reconcile(&mut state);
-                    return Err(StoreError::Internal);
-                }
-                (self.publish)(*effective);
-                Ok(())
-            }
-            _ => Err(StoreError::Unavailable),
-        }
-    }
+struct Request {
+    seq: u32,
+    command: Command,
 }
 
-/// The logging section, using the existing schema, validation and patch engine.
-pub type LoggingSection<S> = Section<LoggingConfig, &'static Configuration<S>, RawMutex>;
-/// The wireless section, with live Wi-Fi settings and a boot-time BLE name.
-pub type WirelessSection<S> = Section<WirelessConfig, &'static Configuration<S>, RawMutex>;
-
-/// The registry of this product, with whole-region factory reset.
-pub struct Registry<S: ConfigStorage + 'static> {
-    sections: (LoggingSection<S>, WirelessSection<S>),
-    /// The one configuration owner.
-    pub owner: &'static Configuration<S>,
+struct Response {
+    seq: u32,
+    outcome: Outcome,
 }
 
-impl<S: ConfigStorage + 'static> Registry<S>
-where
-    S::Error: Debug,
-{
-    /// Builds the logging and wireless registry over `owner`.
-    pub fn new(owner: &'static Configuration<S>) -> Self {
+/// The request channel pair and the lock serializing callers.
+///
+/// Statics only exist to give the owner task and the handles a common place;
+/// the store itself lives in the task.
+pub struct ConfigService {
+    requests: Channel<RawMutex, Request, 1>,
+    responses: Channel<RawMutex, Response, 1>,
+    /// Held for the whole call; the value numbers the requests so that the
+    /// response of an abandoned call is never mistaken for a later one.
+    call: Mutex<RawMutex, u32>,
+}
+
+impl ConfigService {
+    const fn new() -> Self {
         Self {
-            sections: (Section::new(owner), Section::new(owner)),
-            owner,
+            requests: Channel::new(),
+            responses: Channel::new(),
+            call: Mutex::new(0),
         }
     }
 }
 
-impl<S: ConfigStorage + 'static> ConfigRegistry for Registry<S>
-where
-    S::Error: Debug,
-{
+static SERVICE: ConfigService = ConfigService::new();
+
+/// Cloneable handle to the configuration owner task.
+#[derive(Clone, Copy)]
+pub struct ConfigHandle {
+    service: &'static ConfigService,
+}
+
+impl ConfigHandle {
+    async fn call(&self, command: Command) -> Outcome {
+        let mut seq = self.service.call.lock().await;
+        *seq = seq.wrapping_add(1);
+        let seq = *seq;
+        self.service.requests.send(Request { seq, command }).await;
+        loop {
+            let response = self.service.responses.receive().await;
+            if response.seq == seq {
+                return response.outcome;
+            }
+        }
+    }
+
+    /// State of the store, for diagnostics and policy decisions.
+    pub async fn status(&self) -> ConfigStatus {
+        match self.call(Command::Status).await {
+            Outcome::Status(status) => status,
+            _ => ConfigStatus::Unavailable(Unavailable::Partition(
+                "configuration owner answered another request",
+            )),
+        }
+    }
+
+    /// Loads section `T`, `None` if it was never stored.
+    pub async fn get<T: ConfigSection>(&self) -> Result<Option<T>, ServiceError> {
+        match self.call(Command::Get(T::ID)).await {
+            Outcome::Section(blob) => T::decode_versioned(blob.version, blob.payload())
+                .map(Some)
+                .map_err(ServiceError::Section),
+            Outcome::NotFound => Ok(None),
+            Outcome::Failed(error) => Err(error),
+            _ => Err(ServiceError::Protocol),
+        }
+    }
+
+    /// Stores `value`, replacing the previous section `T`.
+    ///
+    /// Cancellation: dropping the future before the request is queued leaves
+    /// the store unchanged; afterwards the owner task still commits it (and
+    /// publishes a `NetworkConfig` to the Wi-Fi runtime), so the operation is
+    /// logically completed and the caller only misses the result.
+    pub async fn set<T: ConfigSection>(&self, value: &T) -> Result<(), ServiceError> {
+        let mut blob = Blob::empty();
+        blob.version = T::VERSION;
+        blob.len = rohi_sdk::config::encode_to_slice(value, &mut blob.bytes)
+            .map_err(ServiceError::Encode)?;
+        let command = Command::Set { id: T::ID, blob };
+        match self.call(command).await {
+            Outcome::Done => Ok(()),
+            Outcome::Failed(error) => Err(error),
+            _ => Err(ServiceError::Protocol),
+        }
+    }
+
+    /// Removes section `T`; a no-op if it is absent.
+    ///
+    /// Cancellation: same as [`ConfigHandle::set`].
+    pub async fn remove<T: ConfigSection>(&self) -> Result<(), ServiceError> {
+        match self.call(Command::Remove(T::ID)).await {
+            Outcome::Done => Ok(()),
+            Outcome::Failed(error) => Err(error),
+            _ => Err(ServiceError::Protocol),
+        }
+    }
+}
+
+/// Low-level operations on the whole configuration storage: recovery of
+/// unusable storage and factory reset.
+///
+/// Kept apart from [`ConfigHandle`] on purpose: they are not configuration
+/// mutations of one section and must not be reachable from ordinary section
+/// maintenance.
+#[derive(Clone, Copy)]
+pub struct StorageMaintenance {
+    service: &'static ConfigService,
+}
+
+impl StorageMaintenance {
+    /// Formats the configuration region of an unavailable (corrupt or
+    /// unreadable) store, discarding everything in it; the service then becomes
+    /// ready with an empty store.
+    ///
+    /// A ready store is never touched: this fails with
+    /// [`ServiceError::StorageHealthy`]. A missing partition cannot be
+    /// formatted and fails with [`ServiceError::Unavailable`].
+    pub async fn format_storage(&self) -> Result<(), ServiceError> {
+        let handle = ConfigHandle {
+            service: self.service,
+        };
+        match handle.call(Command::FormatStorage).await {
+            Outcome::Done => Ok(()),
+            Outcome::Failed(error) => Err(error),
+            _ => Err(ServiceError::Protocol),
+        }
+    }
+
+    /// Factory reset: formats the configuration region whatever its state,
+    /// healthy or not, and returns every runtime consumer (Wi-Fi, identity,
+    /// connectivity, NTP, location) to its defaults in the same step.
+    ///
+    /// Everything is discarded: the sections of this firmware, the identity,
+    /// sections it does not know and the generation counter. Only the boot
+    /// counter (see [`boot_count`]) is written again, so that it only grows. A
+    /// missing partition cannot be formatted and fails with
+    /// [`ServiceError::Unavailable`].
+    pub async fn factory_reset(&self) -> Result<(), ServiceError> {
+        let handle = ConfigHandle {
+            service: self.service,
+        };
+        match handle.call(Command::FactoryReset).await {
+            Outcome::Done => Ok(()),
+            Outcome::Failed(error) => Err(error),
+            _ => Err(ServiceError::Protocol),
+        }
+    }
+}
+
+/// A registry of config sections plus the factory reset of the storage behind
+/// them, which formats the whole region: this also removes the identity and
+/// sections this firmware does not know. Only the boot counter is written
+/// again afterwards, so that it only grows; the format already left every
+/// section at its firmware defaults and the owner published them. Everything else is delegated to the
+/// sections.
+pub struct StorageConfig<R: 'static> {
+    sections: &'static R,
+    storage: StorageMaintenance,
+}
+
+impl<R> StorageConfig<R> {
+    /// The `sections` with the factory reset of `storage`.
+    pub const fn new(sections: &'static R, storage: StorageMaintenance) -> Self {
+        Self { sections, storage }
+    }
+}
+
+// Both parts are shared references or handles, so a copy is another view of
+// the same storage; the derive would demand `R: Copy`.
+impl<R> Clone for StorageConfig<R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<R> Copy for StorageConfig<R> {}
+
+impl<R: ConfigRegistry> ConfigRegistry for StorageConfig<R> {
     fn section_count(&self) -> usize {
         self.sections.section_count()
     }
+
     fn section_info(&self, index: usize) -> Option<SectionInfo> {
         self.sections.section_info(index)
     }
-    fn schema(&self, id: u64) -> Option<SectionSchema> {
-        self.sections.schema(id)
+
+    fn schema(&self, section: u64) -> Option<SectionSchema> {
+        self.sections.schema(section)
     }
-    async fn get(&self, id: u64) -> Result<SectionValues, ConfigError> {
-        self.sections.get(id).await
+
+    async fn get(&self, section: u64) -> Result<SectionValues, RegistryError> {
+        self.sections.get(section).await
     }
+
     async fn patch(
         &self,
-        id: u64,
+        section: u64,
         mutations: &[Mutation],
         dry_run: bool,
-    ) -> Result<Patched, ConfigError> {
-        let result = self.sections.patch(id, mutations, dry_run).await?;
-        if id == WirelessOverrides::ID.0 && !dry_run {
-            let mut state = self.owner.state.lock().await;
-            match &mut *state {
-                State::Ready(store) => {
-                    // A no-op patch on an absent section bypasses SectionStore::remove.
-                    // Refresh its fallback too, including after an interrupted reset.
-                    let result = store
-                        .contains::<WirelessOverrides>()
-                        .and_then(|present| if present { Ok(()) } else { store.refresh() });
-                    if result.is_err() {
-                        self.owner.reconcile(&mut state);
-                        return Err(ConfigError::Internal);
-                    }
-                }
-                _ => return Err(ConfigError::Unavailable),
-            }
-        }
-        Ok(result)
+    ) -> Result<Patched, RegistryError> {
+        self.sections.patch(section, mutations, dry_run).await
     }
-    async fn reset(&self, id: u64, dry_run: bool) -> Result<Patched, ConfigError> {
-        self.sections.reset(id, dry_run).await
+
+    async fn reset(&self, section: u64, dry_run: bool) -> Result<Patched, RegistryError> {
+        self.sections.reset(section, dry_run).await
     }
+
     fn restart_required(&self) -> bool {
-        true
+        self.sections.restart_required()
     }
-    async fn factory_reset(&self) -> Result<FactoryReset, ConfigError> {
-        self.owner.factory_reset().await
+
+    async fn factory_reset(&self) -> Result<FactoryReset, RegistryError> {
+        self.storage
+            .factory_reset()
+            .await
+            .map_err(|error| match error {
+                ServiceError::Unavailable(_) => RegistryError::Unavailable,
+                _ => RegistryError::Internal,
+            })?;
+        Ok(FactoryReset {
+            restart_required: self.sections.restart_required(),
+        })
     }
 }
 
-#[cfg(test)]
-mod tests {
-    extern crate std;
-    use super::*;
-    use core::cell::Cell;
-    use core::sync::atomic::{AtomicU32, Ordering};
-    use embassy_futures::block_on;
-    use rohi_sdk::config::{MemoryStorage, Override, SectionId};
-    use rohi_sdk::service::{ConfigSectionOps, MutationOp, Value};
-    use std::boxed::Box;
+/// Owns the [`ConfigStore`] on `S` and answers the requests of the
+/// [`ConfigHandle`]s, one at a time.
+///
+/// Build it with [`ConfigOwner::open`] (or [`ConfigOwner::unavailable`] when
+/// the platform has no usable region), publish the boot state with
+/// [`ConfigOwner::publish_boot`] and then move it into the configuration task
+/// that calls [`ConfigOwner::run`]. An Embassy task cannot be generic, so each
+/// platform declares its own task around the owner of its storage.
+#[allow(clippy::large_enum_variant)]
+pub enum ConfigOwner<S: ConfigStorage> {
+    Ready(ConfigStore<S>),
+    /// The storage is kept whenever the region exists, so that
+    /// the storage can be formatted by [`StorageMaintenance::format_storage`].
+    Unavailable {
+        reason: Unavailable,
+        storage: Option<S>,
+    },
+}
 
-    type Memory = MemoryStorage<16384>;
-    static PUBLISHED: AtomicU32 = AtomicU32::new(0);
-
-    struct FaultStorage {
-        memory: Memory,
-        fail_commit: Cell<usize>,
-        fail_erase: Cell<bool>,
-        fail_reads_after_commit: Cell<bool>,
-        reads_failed: Cell<bool>,
+impl<S: ConfigStorage> ConfigOwner<S>
+where
+    S::Error: fmt::Debug,
+{
+    /// The owner of a configuration region that cannot be used at all: every
+    /// request fails with [`ServiceError::Unavailable`] and there is nothing
+    /// to format.
+    pub fn unavailable(reason: &'static str) -> Self {
+        error!("Configuration region unavailable: {}", reason);
+        Self::Unavailable {
+            reason: Unavailable::Partition(reason),
+            storage: None,
+        }
     }
 
-    impl FaultStorage {
-        fn new() -> Self {
-            Self::with_memory(Memory::new())
+    /// Opens the store on `storage`. Corrupted committed configuration does
+    /// not stop the firmware: the owner then answers every request with
+    /// [`ServiceError::Unavailable`], so that corruption is never mistaken
+    /// for an empty (unprovisioned) configuration; [`maintenance`] can format
+    /// it.
+    pub fn open(storage: S) -> Self {
+        let store = match ConfigStore::try_open(storage) {
+            Ok(store) => store,
+            Err(failure) => {
+                match &failure.error {
+                    ConfigError::CorruptStorage(reason) => error!(
+                        "Configuration is CORRUPT ({}): committed data exists but is unreadable, \
+                         not treating it as empty (format_storage recovers it)",
+                        reason
+                    ),
+                    error => error!("Configuration store unavailable: {}", error),
+                }
+                return Self::Unavailable {
+                    reason: Unavailable::Open(erase(failure.error)),
+                    storage: Some(failure.storage),
+                };
+            }
+        };
+        match store.open_state() {
+            ConfigOpenState::Empty => warn!("Configuration: empty"),
+            ConfigOpenState::Valid => info!(
+                "Configuration: {} section(s), generation {}",
+                store.section_count(),
+                store.generation().unwrap_or(0),
+            ),
+            ConfigOpenState::Recovered => warn!(
+                "Configuration: ignored a damaged slot, using generation {} (slot {}), \
+                 {} section(s); a lost newer update cannot be ruled out",
+                store.generation().unwrap_or(0),
+                store.active_slot().unwrap_or(0),
+                store.section_count()
+            ),
         }
+        Self::Ready(store)
+    }
 
-        fn with_memory(memory: Memory) -> Self {
-            Self {
-                memory,
-                fail_commit: Cell::new(0),
-                fail_erase: Cell::new(false),
-                fail_reads_after_commit: Cell::new(false),
-                reads_failed: Cell::new(false),
+    /// Publishes every section to its consumer from the stored overrides or
+    /// the firmware policy, so that the consumers never read the store
+    /// themselves at start. Call it once, before [`run`](Self::run).
+    pub fn publish_boot(&mut self, runtime: &ConfigRuntime) {
+        publish_boot(
+            match self {
+                Self::Ready(store) => Some(store),
+                Self::Unavailable { .. } => None,
+            },
+            runtime,
+        );
+        if let Self::Ready(store) = self {
+            count_boot(store);
+        }
+    }
+
+    /// Answers the requests of the [`ConfigHandle`]s, one at a time; never
+    /// returns.
+    ///
+    /// Cancellation: the owner only awaits the request and the response
+    /// channels; every request is handled to completion once received.
+    pub async fn run(&mut self, runtime: &ConfigRuntime) -> ! {
+        let service = &SERVICE;
+        loop {
+            let Request { seq, command } = service.requests.receive().await;
+            let outcome = self.handle(command, runtime);
+            service.responses.send(Response { seq, outcome }).await;
+        }
+    }
+
+    fn handle(&mut self, command: Command, runtime: &ConfigRuntime) -> Outcome {
+        if let Command::FormatStorage = command {
+            return self.format_storage(runtime);
+        }
+        if let Command::FactoryReset = command {
+            return self.factory_reset(runtime);
+        }
+        match self {
+            Self::Unavailable { reason, .. } => match command {
+                Command::Status => Outcome::Status(ConfigStatus::Unavailable(reason.clone())),
+                _ => Outcome::Failed(ServiceError::Unavailable(reason.clone())),
+            },
+            Self::Ready(store) => match command {
+                Command::Status => Outcome::Status(ConfigStatus::Ready(store.state())),
+                Command::Get(id) => {
+                    let mut blob = Blob::empty();
+                    match store.read_raw(id, &mut blob.bytes) {
+                        Ok(Some(info)) => {
+                            blob.version = info.version;
+                            blob.len = info.length;
+                            Outcome::Section(blob)
+                        }
+                        Ok(None) => Outcome::NotFound,
+                        Err(error) => Outcome::Failed(ServiceError::Store(erase(error))),
+                    }
+                }
+                Command::Set { id, blob } => {
+                    match store.set_raw(id, blob.version, blob.payload()) {
+                        Ok(()) => {
+                            publish_section(runtime, id, Some(&blob), false);
+                            Outcome::Done
+                        }
+                        Err(error) => self.mutation_failure(runtime, id, error),
+                    }
+                }
+                Command::Remove(id) => match store.remove_raw(id) {
+                    Ok(()) => {
+                        publish_section(runtime, id, None, false);
+                        Outcome::Done
+                    }
+                    Err(error) => self.mutation_failure(runtime, id, error),
+                },
+                // Answered above.
+                Command::FormatStorage | Command::FactoryReset => {
+                    Outcome::Failed(ServiceError::Protocol)
+                }
+            },
+        }
+    }
+
+    fn mutation_failure(
+        &mut self,
+        runtime: &ConfigRuntime,
+        id: SectionId,
+        error: ConfigError<S::Error>,
+    ) -> Outcome {
+        let recover = matches!(
+            error,
+            ConfigError::Storage(_) | ConfigError::VerifyFailed | ConfigError::CorruptStorage(_)
+        );
+        let error = erase(error);
+        if recover {
+            self.recover_section(runtime, id);
+        }
+        Outcome::Failed(ServiceError::Store(error))
+    }
+
+    fn recover_section(&mut self, runtime: &ConfigRuntime, id: SectionId) {
+        let taken = core::mem::replace(
+            self,
+            Self::Unavailable {
+                reason: Unavailable::Partition("being reopened"),
+                storage: None,
+            },
+        );
+        let Self::Ready(store) = taken else {
+            *self = taken;
+            return;
+        };
+        *self = Self::open(store.into_storage());
+        if let Self::Ready(store) = self {
+            let mut blob = Blob::empty();
+            match store.read_raw(id, &mut blob.bytes) {
+                Ok(Some(info)) => {
+                    blob.version = info.version;
+                    blob.len = info.length;
+                    publish_section(runtime, id, Some(&blob), false);
+                }
+                Ok(None) => publish_section(runtime, id, None, false),
+                Err(error) => {
+                    let reason = Unavailable::Open(erase(error));
+                    let taken = core::mem::replace(
+                        self,
+                        Self::Unavailable {
+                            reason: reason.clone(),
+                            storage: None,
+                        },
+                    );
+                    if let Self::Ready(store) = taken {
+                        *self = Self::Unavailable {
+                            reason,
+                            storage: Some(store.into_storage()),
+                        };
+                    }
+                }
             }
         }
+    }
+
+    /// Formats the region whatever its state, then returns the runtime to the
+    /// defaults. Unlike [`Self::format_storage`] it also acts on a healthy
+    /// store, so it erases the identity and sections unknown to this firmware.
+    fn factory_reset(&mut self, runtime: &ConfigRuntime) -> Outcome {
+        // Every path below puts a real state back.
+        let taken = core::mem::replace(
+            self,
+            Self::Unavailable {
+                reason: Unavailable::Partition("being formatted"),
+                storage: None,
+            },
+        );
+        let raw = match taken {
+            Self::Ready(store) => store.into_storage(),
+            Self::Unavailable {
+                storage: Some(raw), ..
+            } => raw,
+            Self::Unavailable {
+                reason,
+                storage: None,
+            } => {
+                let error = ServiceError::Unavailable(reason.clone());
+                *self = Self::Unavailable {
+                    reason,
+                    storage: None,
+                };
+                return Outcome::Failed(error);
+            }
+        };
+        match ConfigStore::format(raw) {
+            Ok(mut store) => {
+                warn!("Configuration: factory reset, region formatted");
+                keep_boot_count(&mut store);
+                *self = Self::Ready(store);
+                publish_factory_reset(runtime);
+                Outcome::Done
+            }
+            Err(failure) => {
+                error!("Configuration: factory reset failed: {}", failure.error);
+                let error = erase(failure.error);
+                *self = Self::Unavailable {
+                    reason: Unavailable::Open(error.clone()),
+                    storage: Some(failure.storage),
+                };
+                Outcome::Failed(ServiceError::Store(error))
+            }
+        }
+    }
+
+    /// The recovered store is empty, which the runtime learns here: an identity
+    /// that was unreadable at boot is now known to be absent. A
+    /// section that is only applied at boot (`control`) is not published, as after any commit.
+    fn format_storage(&mut self, runtime: &ConfigRuntime) -> Outcome {
+        match self {
+            Self::Ready(_) => Outcome::Failed(ServiceError::StorageHealthy),
+            Self::Unavailable { reason, storage } => {
+                let Some(raw) = storage.take() else {
+                    return Outcome::Failed(ServiceError::Unavailable(reason.clone()));
+                };
+                match ConfigStore::format(raw) {
+                    Ok(mut store) => {
+                        warn!("Configuration: region formatted, previous configuration discarded");
+                        keep_boot_count(&mut store);
+                        *self = Self::Ready(store);
+                        publish_factory_reset(runtime);
+                        Outcome::Done
+                    }
+                    Err(failure) => {
+                        error!("Configuration: format failed: {}", failure.error);
+                        *storage = Some(failure.storage);
+                        Outcome::Failed(ServiceError::Store(erase(failure.error)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Handle to the configuration owner, see [`ConfigOwner`]. The only way to
+/// reach the configuration.
+pub fn handle() -> ConfigHandle {
+    ConfigHandle { service: &SERVICE }
+}
+
+/// Handle for recovering unusable configuration storage, see
+/// [`StorageMaintenance`]. Not part of the normal runtime API.
+pub fn maintenance() -> StorageMaintenance {
+    StorageMaintenance { service: &SERVICE }
+}
+
+/// The persisted section of binding `B`: the id of its overrides.
+pub(crate) const fn managed_id<B: Binding>() -> u64 {
+    <<B::Config as HasOverrides>::Overrides as ConfigSection>::ID.0
+}
+
+fn section_id<B: Binding>() -> SectionId {
+    SectionId(managed_id::<B>())
+}
+
+const fn private_id<B: PrivateBinding>() -> u64 {
+    <B::Section as ConfigSection>::ID.0
+}
+
+/// Whether no id appears twice. A clash would make one section's commit
+/// publish to another's consumer.
+const fn ids_are_unique(ids: &[u64]) -> bool {
+    let mut index = 0;
+    while index < ids.len() {
+        let mut other = 0;
+        while other < index {
+            if ids[index] == ids[other] {
+                return false;
+            }
+            other += 1;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// Publishes a committed (`Some`) or removed (`None`) managed section: the
+/// defaults, the firmware overrides and the user overrides of `blob`, handed to
+/// the consumer of `B`. Synchronous on purpose, see the module documentation.
+///
+/// A restart-required section is only published at `boot`; a later commit
+/// is only persisted, unless the binding applies part of it live
+/// ([`Binding::PUBLISH_LIVE`]). At boot an
+/// unusable stored value falls back to the firmware policy: the consumer must
+/// get a value to start with, and the stored section stays untouched for the
+/// user to fix.
+fn publish_managed<B: Binding>(runtime: &ConfigRuntime, blob: Option<&Blob>, boot: bool) {
+    if !boot && !B::PUBLISH_LIVE {
+        return;
+    }
+    match effective::<B::Config>(blob, B::firmware_overrides) {
+        Ok(config) => publish_effective::<B>(runtime, &config, boot),
+        Err(error) => {
+            warn!(
+                "{}: stored configuration cannot be decoded: {}",
+                <B::Config as Config>::NAME,
+                error
+            );
+            if boot {
+                publish_effective::<B>(runtime, &B::firmware_only(), true);
+            }
+        }
+    }
+}
+
+/// Hands `config` to the consumer of `B`; at `boot` also the part that is read
+/// once, when the consumer starts.
+fn publish_effective<B: Binding>(runtime: &ConfigRuntime, config: &B::Config, boot: bool) {
+    if boot {
+        B::publish_boot(runtime, config);
+    }
+    B::publish(runtime, config);
+}
+
+/// Publishes a committed (`Some`) or removed (`None`) private section.
+fn publish_private<B: PrivateBinding>(blob: Option<&Blob>) {
+    match blob {
+        None => B::publish(None),
+        Some(blob) => match B::Section::decode_versioned(blob.version, blob.payload()) {
+            Ok(section) => B::publish(Some(&section)),
+            Err(error) => warn!("Committed private section cannot be decoded: {}", error),
+        },
+    }
+}
+
+/// Reads the section of `B` at boot and publishes it. Missing, stored and
+/// unreadable are three different states: a missing section is the firmware
+/// policy, a stored one is applied, an unreadable one logs and also gets the
+/// firmware policy (see [`publish_managed`]).
+fn boot_managed<B: Binding, S: ConfigStorage>(store: &mut ConfigStore<S>, runtime: &ConfigRuntime)
+where
+    S::Error: fmt::Debug,
+{
+    let mut blob = Blob::empty();
+    match store.read_raw(section_id::<B>(), &mut blob.bytes) {
+        Ok(Some(info)) => {
+            blob.version = info.version;
+            blob.len = info.length;
+            publish_managed::<B>(runtime, Some(&blob), true);
+        }
+        Ok(None) => publish_managed::<B>(runtime, None, true),
+        Err(error) => {
+            warn!(
+                "{}: configuration unreadable, using the firmware policy: {}",
+                <B::Config as Config>::NAME,
+                error
+            );
+            publish_managed::<B>(runtime, None, true);
+        }
+    }
+}
+
+/// [`boot_managed`] for a private section; an unreadable one is reported to
+/// the binding, which must not treat it as missing.
+fn boot_private<B: PrivateBinding, S: ConfigStorage>(store: &mut ConfigStore<S>)
+where
+    S::Error: fmt::Debug,
+{
+    let mut blob = Blob::empty();
+    match store.read_raw(SectionId(private_id::<B>()), &mut blob.bytes) {
+        Ok(Some(info)) => {
+            blob.version = info.version;
+            blob.len = info.length;
+            match B::Section::decode_versioned(blob.version, blob.payload()) {
+                Ok(section) => B::publish(Some(&section)),
+                Err(error) => B::unreadable(&error),
+            }
+        }
+        Ok(None) => B::publish(None),
+        Err(error) => B::unreadable(&error),
+    }
+}
+
+/// The effective configuration of a committed (or removed) section: the
+/// defaults, the `firmware` overrides and the stored user overrides. A removed
+/// section (`None`) has no user overrides.
+fn effective<C: HasOverrides + Default>(
+    blob: Option<&Blob>,
+    firmware: fn() -> C::Overrides,
+) -> Result<C, SectionError> {
+    let user = match blob {
+        Some(blob) => C::Overrides::decode_versioned(blob.version, blob.payload())?,
+        None => C::Overrides::default(),
+    };
+    Ok(materialize(&firmware(), &user))
+}
+
+// The `control` section exists only where there is a WebSocket endpoint to configure.
+#[cfg(any(feature = "std-ws", feature = "esp"))]
+crate::firmware_configs! {
+    managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding, ControlBinding;
+    private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
+}
+
+#[cfg(not(any(feature = "std-ws", feature = "esp")))]
+crate::firmware_configs! {
+    managed WirelessBinding, LocationBinding, TimeBinding, LoggingBinding;
+    private IdentityBinding, TelemetryBinding, ConnectivityBinding, WsPskBinding
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+    use core::sync::atomic::{AtomicU8, Ordering};
+    use rohi_sdk::config::{COMMIT_WORD, MemoryError, MemoryStorage, Override, encode_to_slice};
+    use rohi_sdk::logging::{LoggingConfig, LoggingOverrides};
+    use std::sync::Arc;
+
+    struct FaultStorage {
+        inner: MemoryStorage<8192>,
+        fault: Arc<AtomicU8>,
     }
 
     impl ConfigStorage for FaultStorage {
-        type Error = rohi_sdk::config::MemoryError;
-        const ERASE_SIZE: usize = <Memory as ConfigStorage>::ERASE_SIZE;
-        const WRITE_SIZE: usize = <Memory as ConfigStorage>::WRITE_SIZE;
+        type Error = MemoryError;
+        const ERASE_SIZE: usize = 4096;
+        const WRITE_SIZE: usize = 4;
 
         fn capacity(&self) -> usize {
-            self.memory.capacity()
+            self.inner.capacity()
         }
 
         fn read(&mut self, offset: usize, output: &mut [u8]) -> Result<(), Self::Error> {
-            if self.reads_failed.get() {
-                return Err(rohi_sdk::config::MemoryError::Injected);
+            if self.fault.load(Ordering::SeqCst) == 4 {
+                return Err(MemoryError::Injected);
             }
-            self.memory.read(offset, output)
+            self.inner.read(offset, output)
         }
 
         fn write(&mut self, offset: usize, data: &[u8]) -> Result<(), Self::Error> {
-            self.memory.write(offset, data)?;
-            if data == b"COMT" {
-                let remaining = self.fail_commit.get();
-                if remaining > 0 {
-                    self.fail_commit.set(remaining - 1);
-                    if remaining == 1 {
-                        self.reads_failed.set(self.fail_reads_after_commit.get());
-                        return Err(rohi_sdk::config::MemoryError::Injected);
-                    }
-                }
+            let fault = self.fault.load(Ordering::SeqCst);
+            if data == COMMIT_WORD.to_le_bytes() && fault == 1 {
+                self.fault.store(0, Ordering::SeqCst);
+                return Err(MemoryError::Injected);
+            }
+            self.inner.write(offset, data)?;
+            if data == COMMIT_WORD.to_le_bytes() && (fault == 2 || fault == 3) {
+                self.fault
+                    .store(if fault == 3 { 4 } else { 0 }, Ordering::SeqCst);
+                return Err(MemoryError::Injected);
             }
             Ok(())
         }
 
         fn erase(&mut self, offset: usize, len: usize) -> Result<(), Self::Error> {
-            if self.fail_erase.get() {
-                return Err(rohi_sdk::config::MemoryError::Injected);
-            }
-            self.memory.erase(offset, len)
+            self.inner.erase(offset, len)
         }
     }
 
-    fn arm_commit_n(owner: &Configuration<FaultStorage>, n: usize, fail_reads: bool) {
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        store.storage().fail_commit.set(n);
-        store.storage().fail_reads_after_commit.set(fail_reads);
-    }
+    static PUBLISHED: AtomicU32 = AtomicU32::new(0);
 
-    fn arm_commit_fault(owner: &Configuration<FaultStorage>, fail_reads: bool) {
-        arm_commit_n(owner, 1, fail_reads);
-    }
-
-    fn publish(config: LoggingConfig) {
+    fn record_logging(config: LoggingConfig) {
         PUBLISHED.store(config.flush_interval_ms, Ordering::SeqCst);
     }
 
-    fn load_logging(owner: &Configuration<Memory>) -> Result<Option<LoggingOverrides>, StoreError> {
-        block_on(<&Configuration<Memory> as SectionStore<LoggingConfig>>::load(&owner))
-    }
-
-    #[test]
-    fn patch_commits_publishes_and_dry_run_changes_nothing() {
-        let owner = Configuration::open(Some(Memory::new()), publish);
-        let section = Section::<LoggingConfig, _, RawMutex>::new(&owner);
-        let patch = [Mutation {
-            field_id: 6,
-            op: MutationOp::Set(Value::U64(2000)),
-        }];
-        block_on(section.patch(&patch, true)).unwrap();
-        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 1000);
-        assert!(load_logging(&owner).unwrap().is_none());
-        block_on(section.patch(&patch, false)).unwrap();
-        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 2000);
-        assert_eq!(
-            load_logging(&owner).unwrap().unwrap().flush_interval_ms,
-            Override::Value(2000),
-        );
-        block_on(section.reset(false)).unwrap();
-        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 1000);
-        assert!(load_logging(&owner).unwrap().is_none());
-    }
-
-    #[test]
-    fn missing_and_failed_storage_report_errors_without_automatic_format() {
-        let missing = Configuration::<Memory>::open(None, |_| {});
-        assert_eq!(load_logging(&missing), Err(StoreError::Unavailable));
-        assert_eq!(
-            block_on(missing.factory_reset()),
-            Err(ConfigError::Unavailable)
-        );
-
-        let mut memory = Memory::new();
-        memory.fail_write_after(0);
-        let failed = Configuration::open(Some(memory), |_| {});
-        let user = LoggingOverrides {
-            flush_interval_ms: Override::Value(2000),
-            ..LoggingOverrides::default()
+    fn logging_command(flush_interval_ms: u32) -> Command {
+        let value = LoggingOverrides {
+            flush_interval_ms: Override::Value(flush_interval_ms),
+            ..Default::default()
         };
-        assert_eq!(
-            block_on(
-                <&Configuration<Memory> as SectionStore<LoggingConfig>>::store(
-                    &&failed,
-                    &user,
-                    &logging::INITIAL
-                )
-            ),
-            Err(StoreError::Internal),
-        );
-        assert!(load_logging(&failed).unwrap().is_none());
-    }
-
-    #[test]
-    fn corrupt_configuration_is_retained_until_explicit_factory_reset() {
-        let mut store = ConfigStore::open(Memory::new()).unwrap();
-        store.set(&logging::overrides()).unwrap();
-        let mut memory = store.into_storage();
-        memory.as_bytes_mut()[16] ^= 1;
-        let Err(failure) = ConfigStore::try_open(memory) else {
-            panic!("damaged storage unexpectedly opened");
-        };
-        let owner = Configuration::open(Some(failure.storage), |_| {});
-        assert_eq!(load_logging(&owner), Err(StoreError::Unavailable));
-        block_on(owner.factory_reset()).unwrap();
-        assert!(load_logging(&owner).unwrap().is_none());
-    }
-
-    #[test]
-    fn registry_factory_reset_removes_unknown_sections_too() {
-        let mut store = ConfigStore::open(Memory::new()).unwrap();
-        store
-            .set_raw(SectionId::from_name("FutureSection"), 1, &[1, 2, 3])
-            .unwrap();
-        let owner = Box::leak(Box::new(Configuration::open(
-            Some(store.into_storage()),
-            |_| {},
-        )));
-        let registry = Registry::new(owner);
-        assert_eq!(registry.section_count(), 2);
-        assert_eq!(registry.section_info(0).unwrap().name, "logging");
-        assert!(matches!(
-            block_on(registry.get(0)),
-            Err(ConfigError::UnknownSection)
-        ));
-        block_on(registry.factory_reset()).unwrap();
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("factory reset did not recover storage")
-        };
-        assert_eq!(store.section_count(), 0);
-    }
-
-    #[test]
-    fn wireless_commit_reloads_and_reset_republishes() {
-        let owner = Configuration::open(Some(Memory::new()), |_| {});
-        let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-        let patch = [Mutation {
-            field_id: 1,
-            op: MutationOp::Set(Value::String("office".try_into().unwrap())),
-        }];
-        block_on(section.patch(&patch, true)).unwrap();
-        assert!(!owner.wifi().handle().is_configured());
-        block_on(section.patch(&patch, false)).unwrap();
-        assert_eq!(
-            owner
-                .wifi()
-                .handle()
-                .wifi_config()
-                .unwrap()
-                .ssid
-                .unwrap()
-                .as_str(),
-            Some("office")
-        );
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        let bytes = store.storage().as_bytes();
-        let mut copy = Memory::new();
-        copy.as_bytes_mut().copy_from_slice(bytes);
-        drop(state);
-        let reopened = Configuration::open(Some(copy), |_| {});
-        assert!(reopened.wifi().handle().is_configured());
-        block_on(section.reset(false)).unwrap();
-        assert!(!owner.wifi().handle().is_configured());
-    }
-
-    #[test]
-    fn wireless_failed_commit_does_not_publish() {
-        let mut memory = Memory::new();
-        memory.fail_write_after(0);
-        let owner = Configuration::open(Some(memory), |_| {});
-        let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-        let patch = [Mutation {
-            field_id: 1,
-            op: MutationOp::Set(Value::String("office".try_into().unwrap())),
-        }];
-        assert!(block_on(section.patch(&patch, false)).is_err());
-        assert!(!owner.wifi().handle().is_configured());
-    }
-
-    fn wireless_patch(password: &str) -> [Mutation; 2] {
-        [
-            Mutation {
-                field_id: 1,
-                op: MutationOp::Set(Value::String("office".try_into().unwrap())),
-            },
-            Mutation {
-                field_id: 2,
-                op: MutationOp::Set(Value::String(password.try_into().unwrap())),
-            },
-        ]
-    }
-
-    fn assert_wireless_slots(bytes: &[u8], password: Option<&[u8]>) {
-        for damaged_slot in 0..2 {
-            let mut copy = Memory::new();
-            copy.as_bytes_mut().copy_from_slice(bytes);
-            copy.as_bytes_mut()[damaged_slot * 8192 + 8] ^= 1;
-            let mut recovered = ConfigStore::open(copy).unwrap();
-            let user = recovered
-                .get::<WirelessOverrides>()
-                .unwrap()
-                .unwrap_or_default();
-            let config = materialize::<WirelessConfig>(&WirelessOverrides::default(), &user);
-            assert_eq!(
-                config.wifi().password.as_ref().map(|p| p.expose_secret()),
-                password
-            );
+        let mut blob = Blob::empty();
+        blob.version = LoggingOverrides::VERSION;
+        blob.len = encode_to_slice(&value, &mut blob.bytes).unwrap();
+        Command::Set {
+            id: LoggingOverrides::ID,
+            blob,
         }
     }
 
     #[test]
-    fn wireless_rotation_and_reset_remove_old_credentials_from_fallback() {
-        let mut store = ConfigStore::open(Memory::new()).unwrap();
-        let unknown_id = SectionId(0xdead_beef_0000_0002);
-        store.set_raw(unknown_id, 77, &[0xff, 0x11]).unwrap();
-        let owner = Configuration::open(Some(store.into_storage()), |_| {});
-        let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-        block_on(section.patch(&wireless_patch("oldpassword"), false)).unwrap();
-        block_on(section.patch(&wireless_patch("newpassword"), false)).unwrap();
-        {
-            let state = block_on(owner.state.lock());
-            let State::Ready(store) = &*state else {
-                panic!("storage unavailable")
-            };
-            assert_wireless_slots(store.storage().as_bytes(), Some(b"newpassword"));
-        }
-        block_on(section.reset(false)).unwrap();
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        assert_wireless_slots(store.storage().as_bytes(), None);
-        for damaged_slot in 0..2 {
-            let mut copy = Memory::new();
-            copy.as_bytes_mut()
-                .copy_from_slice(store.storage().as_bytes());
-            copy.as_bytes_mut()[damaged_slot * 8192 + 8] ^= 1;
-            let mut recovered = ConfigStore::open(copy).unwrap();
-            let mut raw = [0; 4];
-            let info = recovered.read_raw(unknown_id, &mut raw).unwrap().unwrap();
-            assert_eq!(info.version, 77);
-            assert_eq!(&raw[..info.length], &[0xff, 0x11]);
-        }
-    }
-
-    #[test]
-    fn interrupted_wireless_rotation_and_reset_can_be_retried() {
-        for reset in [false, true] {
-            for failed_commit in 1..=2 {
-                let owner = Configuration::open(Some(FaultStorage::new()), |_| {});
-                let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-                block_on(section.patch(&wireless_patch("oldpassword"), false)).unwrap();
-                arm_commit_n(&owner, failed_commit, false);
-                let result = if reset {
-                    block_on(section.reset(false))
-                } else {
-                    block_on(section.patch(&wireless_patch("newpassword"), false))
-                };
-                assert!(result.is_err());
-                if failed_commit == 1 {
-                    let state = block_on(owner.state.lock());
-                    let State::Ready(store) = &*state else {
-                        panic!("storage unavailable")
-                    };
-                    let mut copy = Memory::new();
-                    copy.as_bytes_mut()
-                        .copy_from_slice(store.storage().memory.as_bytes());
-                    copy.as_bytes_mut()[store.active_slot().unwrap() * 8192 + 8] ^= 1;
-                    let mut recovered = ConfigStore::open(copy).unwrap();
-                    let user = recovered.get::<WirelessOverrides>().unwrap().unwrap();
-                    let config =
-                        materialize::<WirelessConfig>(&WirelessOverrides::default(), &user);
-                    assert_eq!(
-                        config.wifi().password.unwrap().expose_secret(),
-                        b"oldpassword"
-                    );
-                }
-                if reset {
-                    block_on(section.reset(false)).unwrap();
-                } else {
-                    block_on(section.patch(&wireless_patch("newpassword"), false)).unwrap();
-                }
-                let state = block_on(owner.state.lock());
-                let State::Ready(store) = &*state else {
-                    panic!("storage unavailable")
-                };
-                let expected = if reset {
-                    None
-                } else {
-                    Some(b"newpassword".as_slice())
-                };
-                assert_wireless_slots(store.storage().memory.as_bytes(), expected);
-            }
-        }
-    }
-
-    #[test]
-    fn no_op_wireless_patch_refreshes_after_interrupted_reset() {
-        let owner = Box::leak(Box::new(Configuration::open(
-            Some(FaultStorage::new()),
-            |_| {},
-        )));
-        let registry = Registry::new(owner);
-        block_on(registry.patch(
-            WirelessOverrides::ID.0,
-            &wireless_patch("oldpassword"),
-            false,
-        ))
-        .unwrap();
-        arm_commit_fault(owner, false);
-        assert!(block_on(registry.reset(WirelessOverrides::ID.0, false)).is_err());
-        let clear = [Mutation {
-            field_id: 1,
-            op: MutationOp::Clear,
-        }];
-        arm_commit_fault(owner, false);
-        assert!(block_on(registry.patch(WirelessOverrides::ID.0, &clear, false)).is_err());
-        block_on(registry.patch(WirelessOverrides::ID.0, &clear, false)).unwrap();
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        assert_wireless_slots(store.storage().memory.as_bytes(), None);
-    }
-
-    #[test]
-    fn late_commit_error_republishes_committed_wireless_and_remove() {
-        let owner = Configuration::open(Some(FaultStorage::new()), |_| {});
-        let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-        let patch = [Mutation {
-            field_id: 1,
-            op: MutationOp::Set(Value::String("office".try_into().unwrap())),
-        }];
-        arm_commit_fault(&owner, false);
-        assert!(block_on(section.patch(&patch, false)).is_err());
-        assert_eq!(
-            owner
-                .wifi()
-                .handle()
-                .wifi_config()
-                .unwrap()
-                .ssid
-                .unwrap()
-                .as_str(),
-            Some("office")
-        );
-        assert!(
-            block_on(<&Configuration<FaultStorage> as SectionStore<
-                WirelessConfig,
-            >>::load(&&owner))
-            .unwrap()
-            .is_some()
-        );
-        {
-            let state = block_on(owner.state.lock());
-            let State::Ready(store) = &*state else {
-                panic!("storage unavailable")
-            };
-            let mut copy = Memory::new();
-            copy.as_bytes_mut()
-                .copy_from_slice(store.storage().memory.as_bytes());
-            let reopened = Configuration::open(Some(copy), |_| {});
-            assert!(reopened.wifi().handle().is_configured());
-        }
-
-        arm_commit_fault(&owner, false);
-        assert!(block_on(section.reset(false)).is_err());
-        assert!(!owner.wifi().handle().is_configured());
-        assert!(
-            block_on(<&Configuration<FaultStorage> as SectionStore<
-                WirelessConfig,
-            >>::load(&&owner))
-            .unwrap()
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn unreadable_recovery_disables_wireless_and_quarantines_storage() {
-        let owner = Configuration::open(Some(FaultStorage::new()), |_| {});
-        let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-        let patch = [Mutation {
-            field_id: 1,
-            op: MutationOp::Set(Value::String("office".try_into().unwrap())),
-        }];
-        block_on(section.patch(&patch, false)).unwrap();
-        assert!(owner.wifi().handle().is_configured());
-        arm_commit_fault(&owner, true);
-        assert!(block_on(section.reset(false)).is_err());
-        assert!(!owner.wifi().handle().is_configured());
-        assert_eq!(
-            block_on(<&Configuration<FaultStorage> as SectionStore<
-                WirelessConfig,
-            >>::load(&&owner)),
-            Err(StoreError::Unavailable)
-        );
-        let state = block_on(owner.state.lock());
-        assert!(matches!(&*state, State::Failed(_)));
-    }
-
-    #[test]
-    fn failed_factory_reset_disables_wireless_and_quarantines_storage() {
-        let owner = Configuration::open(Some(FaultStorage::new()), |_| {});
-        let section = Section::<WirelessConfig, _, RawMutex>::new(&owner);
-        let patch = [Mutation {
-            field_id: 1,
-            op: MutationOp::Set(Value::String("office".try_into().unwrap())),
-        }];
-        block_on(section.patch(&patch, false)).unwrap();
-        {
-            let state = block_on(owner.state.lock());
-            let State::Ready(store) = &*state else {
-                panic!("storage unavailable")
-            };
-            store.storage().fail_erase.set(true);
-        }
-        assert_eq!(
-            block_on(owner.factory_reset()),
-            Err(ConfigError::Unavailable)
-        );
-        assert!(!owner.wifi().handle().is_configured());
-        let state = block_on(owner.state.lock());
-        assert!(matches!(&*state, State::Failed(_)));
-    }
-
-    #[test]
-    fn late_logging_commit_error_republishes_committed_settings() {
-        static LOGGING: AtomicU32 = AtomicU32::new(0);
-        let owner = Configuration::open(Some(FaultStorage::new()), |config| {
-            LOGGING.store(config.flush_interval_ms, Ordering::SeqCst);
+    fn failed_commits_reopen_and_publish_only_the_committed_value() {
+        let fault = Arc::new(AtomicU8::new(0));
+        let mut owner = ConfigOwner::open(FaultStorage {
+            inner: MemoryStorage::new(),
+            fault: fault.clone(),
         });
-        let section = Section::<LoggingConfig, _, RawMutex>::new(&owner);
-        arm_commit_fault(&owner, false);
-        let patch = [Mutation {
-            field_id: 6,
-            op: MutationOp::Set(Value::U64(2000)),
-        }];
-        assert!(block_on(section.patch(&patch, false)).is_err());
-        assert_eq!(LOGGING.load(Ordering::SeqCst), 2000);
-        arm_commit_fault(&owner, false);
-        assert!(block_on(section.reset(false)).is_err());
-        assert_eq!(LOGGING.load(Ordering::SeqCst), 1000);
-    }
+        let runtime = ConfigRuntime::new(crate::net::handle(), record_logging);
 
-    #[test]
-    fn completed_identity_erase_cannot_recover_from_either_slot() {
-        let owner = Configuration::open(Some(Memory::new()), |_| {});
-        let identity = Identity::from_secret(&[7; 32]).unwrap();
-        block_on(IdentityStore::store(&&owner, &identity)).unwrap();
-        block_on(IdentityStore::erase(&&owner)).unwrap();
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        for damaged_slot in 0..2 {
-            let mut copy = Memory::new();
-            copy.as_bytes_mut()
-                .copy_from_slice(store.storage().as_bytes());
-            copy.as_bytes_mut()[damaged_slot * 8192 + 8] ^= 1;
-            let mut recovered = ConfigStore::open(copy).unwrap();
-            assert!(recovered.get::<Identity>().unwrap().is_none());
-        }
-    }
+        assert!(matches!(
+            owner.handle(logging_command(20_000), &runtime),
+            Outcome::Done
+        ));
+        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 20_000);
 
-    #[test]
-    fn interrupted_identity_erase_retry_removes_the_fallback_copy() {
-        for failing_commit in 1..=2 {
-            let owner = Configuration::open(Some(FaultStorage::new()), |_| {});
-            let identity = Identity::from_secret(&[7; 32]).unwrap();
-            block_on(IdentityStore::store(&&owner, &identity)).unwrap();
-            arm_commit_n(&owner, failing_commit, false);
-            assert!(block_on(IdentityStore::erase(&&owner)).is_err());
-            assert!(
-                block_on(IdentityStore::public_key(&&owner))
-                    .unwrap()
-                    .is_none()
-            );
-            if failing_commit == 1 {
-                let state = block_on(owner.state.lock());
-                let State::Ready(store) = &*state else {
-                    panic!("storage unavailable")
-                };
-                let mut copy = Memory::new();
-                copy.as_bytes_mut()
-                    .copy_from_slice(store.storage().memory.as_bytes());
-                copy.as_bytes_mut()[store.active_slot().unwrap() * 8192 + 8] ^= 1;
-                let mut recovered = ConfigStore::open(copy).unwrap();
-                assert!(recovered.get::<Identity>().unwrap().is_some());
-            }
-            block_on(IdentityStore::erase(&&owner)).unwrap();
-            let state = block_on(owner.state.lock());
-            let State::Ready(store) = &*state else {
-                panic!("storage unavailable")
-            };
-            for damaged_slot in 0..2 {
-                let mut copy = Memory::new();
-                copy.as_bytes_mut()
-                    .copy_from_slice(store.storage().memory.as_bytes());
-                copy.as_bytes_mut()[damaged_slot * 8192 + 8] ^= 1;
-                let mut recovered = ConfigStore::open(copy).unwrap();
-                assert!(recovered.get::<Identity>().unwrap().is_none());
-            }
-        }
-    }
+        fault.store(1, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(logging_command(30_000), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 20_000);
 
-    #[test]
-    fn identity_erase_preserves_incompatible_logging_and_unknown_sections() {
-        let mut store = ConfigStore::open(Memory::new()).unwrap();
-        let logging_id = LoggingOverrides::ID;
-        let unknown_id = SectionId(0xdead_beef_0000_0001);
-        store.set_raw(logging_id, 999, &[0xff, 0x00]).unwrap();
-        store.set_raw(unknown_id, 17, &[0xde, 0xad]).unwrap();
-        let owner = Configuration::open(Some(store.into_storage()), |_| {});
-        let identity = Identity::from_secret(&[7; 32]).unwrap();
-        block_on(IdentityStore::store(&&owner, &identity)).unwrap();
-        block_on(IdentityStore::erase(&&owner)).unwrap();
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        for damaged_slot in 0..2 {
-            let mut copy = Memory::new();
-            copy.as_bytes_mut()
-                .copy_from_slice(store.storage().as_bytes());
-            copy.as_bytes_mut()[damaged_slot * 8192 + 8] ^= 1;
-            let mut recovered = ConfigStore::open(copy).unwrap();
-            assert!(recovered.get::<Identity>().unwrap().is_none());
-            let mut raw = [0; 4];
-            let info = recovered.read_raw(logging_id, &mut raw).unwrap().unwrap();
-            assert_eq!(info.version, 999);
-            assert_eq!(&raw[..info.length], &[0xff, 0x00]);
-            let info = recovered.read_raw(unknown_id, &mut raw).unwrap().unwrap();
-            assert_eq!(info.version, 17);
-            assert_eq!(&raw[..info.length], &[0xde, 0xad]);
-        }
-    }
+        fault.store(2, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(logging_command(30_000), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert_eq!(PUBLISHED.load(Ordering::SeqCst), 30_000);
 
-    #[test]
-    fn interrupted_identity_erase_can_retry_with_incompatible_logging() {
-        let mut store = ConfigStore::open(Memory::new()).unwrap();
-        store
-            .set_raw(LoggingOverrides::ID, 999, &[0xff, 0x00])
-            .unwrap();
-        let storage = FaultStorage::with_memory(store.into_storage());
-        let owner = Configuration::open(Some(storage), |_| {});
-        let identity = Identity::from_secret(&[7; 32]).unwrap();
-        block_on(IdentityStore::store(&&owner, &identity)).unwrap();
-        arm_commit_fault(&owner, false);
-        assert!(block_on(IdentityStore::erase(&&owner)).is_err());
-        assert!(
-            block_on(IdentityStore::public_key(&&owner))
-                .unwrap()
-                .is_none()
-        );
-        block_on(IdentityStore::erase(&&owner)).unwrap();
-        let state = block_on(owner.state.lock());
-        let State::Ready(store) = &*state else {
-            panic!("storage unavailable")
-        };
-        for damaged_slot in 0..2 {
-            let mut copy = Memory::new();
-            copy.as_bytes_mut()
-                .copy_from_slice(store.storage().memory.as_bytes());
-            copy.as_bytes_mut()[damaged_slot * 8192 + 8] ^= 1;
-            let mut recovered = ConfigStore::open(copy).unwrap();
-            assert!(recovered.get::<Identity>().unwrap().is_none());
-            let mut raw = [0; 2];
-            let info = recovered
-                .read_raw(LoggingOverrides::ID, &mut raw)
-                .unwrap()
-                .unwrap();
-            assert_eq!(info.version, 999);
-            assert_eq!(raw, [0xff, 0x00]);
-        }
-    }
-
-    #[test]
-    fn identity_store_survives_other_changes_and_factory_reset_clears_it() {
-        let owner = Configuration::open(Some(Memory::new()), |_| {});
-        let identity = Identity::from_secret(&[7; 32]).unwrap();
-        block_on(IdentityStore::store(&&owner, &identity)).unwrap();
+        fault.store(2, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(Command::Remove(LoggingOverrides::ID), &runtime),
+            Outcome::Failed(_)
+        ));
         assert_eq!(
-            block_on(IdentityStore::public_key(&&owner)).unwrap(),
-            Some(identity.public_key())
+            PUBLISHED.load(Ordering::SeqCst),
+            LoggingBinding::firmware_only().flush_interval_ms
         );
-        block_on(Section::<LoggingConfig, _, RawMutex>::new(&owner).reset(false)).unwrap();
-        assert!(
-            block_on(IdentityStore::public_key(&&owner))
-                .unwrap()
-                .is_some()
-        );
-        block_on(owner.factory_reset()).unwrap();
-        assert!(
-            block_on(IdentityStore::public_key(&&owner))
-                .unwrap()
-                .is_none()
+
+        fault.store(3, Ordering::SeqCst);
+        assert!(matches!(
+            owner.handle(logging_command(40_000), &runtime),
+            Outcome::Failed(_)
+        ));
+        assert!(matches!(
+            owner,
+            ConfigOwner::Unavailable {
+                storage: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            PUBLISHED.load(Ordering::SeqCst),
+            LoggingBinding::firmware_only().flush_interval_ms
         );
     }
 }

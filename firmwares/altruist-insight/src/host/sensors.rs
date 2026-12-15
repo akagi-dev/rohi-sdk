@@ -1,0 +1,63 @@
+///////////////////////////////////////////////////////////////////////////////
+//
+//  Copyright 2025-2026 Akagi Engineering <admin@akagi.dev>
+//
+//  Licensed under the Apache License, Version 2.0 (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+///////////////////////////////////////////////////////////////////////////////
+
+//! The simulated sensors of the host platform, available with the
+//! `sensor-simulator` feature.
+//!
+//! One task per sensor, as on the device: the real [`Runner`] drives a simulated
+//! driver of [`rohi_sdk::sim::sensors`] and reports to the same event bus and
+//! measurement store as the hardware drivers do. Without the feature no sensor
+//! task runs and the `sensors` service has an empty expected inventory.
+
+use embassy_executor::Spawner;
+use embassy_time::Delay;
+use log::info;
+use rohi_sdk::hal::runtime::Runner;
+use rohi_sdk::sim::sensors::{Bme680, Observe, RUNNER, Scd4x, SimDriver};
+use rohi_sdk::time::EmbassyClock;
+
+use crate::tasks;
+
+async fn run<O: Observe>(seed: Option<u64>) -> ! {
+    let driver = SimDriver::<O>::new(seed);
+    let mut runner = Runner::new(
+        driver,
+        O::pipeline(),
+        tasks::reporter(O::KIND, EmbassyClock),
+        Delay,
+        RUNNER,
+    );
+    runner.run().await
+}
+
+#[embassy_executor::task]
+async fn scd4x_task(seed: Option<u64>) {
+    run::<Scd4x>(seed).await
+}
+
+#[embassy_executor::task]
+async fn bme680_task(seed: Option<u64>) {
+    run::<Bme680>(seed).await
+}
+
+/// Starts one task per simulated sensor, like the firmware does.
+pub fn start(spawner: Spawner, seed: Option<u64>) {
+    crate::tasks::spawn(spawner, "scd4x_task", scd4x_task(seed));
+    crate::tasks::spawn(spawner, "bme680_task", bme680_task(seed));
+    info!("Sensor tasks started");
+}

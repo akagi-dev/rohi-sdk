@@ -348,10 +348,10 @@ fn the_catalog_lists_what_the_format_can_encode_as_a_records_result() {
     else {
         panic!("not records");
     };
-    // 18 cataloged, 17 encodable: more than a page, so the rest is read from
+    // 21 cataloged, 20 encodable: more than a page, so the rest is read from
     // the snapshot, a view that holds nothing.
     let info = first.snapshot.expect("the catalog is longer than a page");
-    assert_eq!(info.total, 17);
+    assert_eq!(info.total, 20);
     assert_eq!(first.records.len(), MAX_RECORDS);
     let mut records = first.records.to_vec();
     while records.len() < usize::from(info.total) {
@@ -365,7 +365,7 @@ fn the_catalog_lists_what_the_format_can_encode_as_a_records_result() {
         assert!(!page.is_empty() && page.len() <= MAX_RECORDS);
         records.extend(page);
     }
-    assert_eq!(records.len(), 17);
+    assert_eq!(records.len(), 20);
     // Reading is repeatable, and the view can be closed any number of times.
     let again = block_on(registry.read_records(Service_::ID, action::MEASUREMENTS, info.id, 6));
     assert_eq!(again.unwrap().len(), MAX_RECORDS);

@@ -32,7 +32,7 @@ use rohi_telemetry_robonomics::crypto;
 use rohi_telemetry_robonomics::wire::core_v1::{Message, Message_};
 use rohi_telemetry_robonomics::wire::crypto_v1::{Encrypted, SignedEnvelope};
 use rohi_telemetry_robonomics::wire::device_v1::{EncryptedUrban, UrbanSensor_};
-use rohi_telemetry_robonomics::wire::limits::{MAX_ENVELOPE_LEN, MAX_PRIVATE_PLAINTEXT_LEN};
+use rohi_telemetry_robonomics::wire::limits::{LARGEST_PRIVATE_PLAINTEXT_LEN, MAX_ENVELOPE_LEN};
 use rohi_telemetry_robonomics::wire::{decode, signing_preimage};
 use rohi_telemetry_robonomics::{ClockError, Entropy, EntropyError, RobonomicsFormat, UtcClock};
 use rohi_time::{Clock, MonotonicTimestamp};
@@ -286,7 +286,7 @@ fn open(
     let encrypted: Encrypted = decode(&urban(message).private[index]).unwrap();
     let sender = rohi_identity::PublicKey::from_slice(&encrypted.from).unwrap();
     let nonce: [u8; 24] = encrypted.nonce.as_slice().try_into().unwrap();
-    let mut plaintext = [0u8; MAX_PRIVATE_PLAINTEXT_LEN];
+    let mut plaintext = [0u8; LARGEST_PRIVATE_PLAINTEXT_LEN];
     let len = crypto::decrypt(
         recipient,
         &sender,
@@ -344,7 +344,7 @@ fn a_tampered_private_section_is_rejected() {
     section.ciphertext[0] ^= 1;
     let sender = key(DEVICE).public_key();
     let nonce: [u8; 24] = section.nonce.as_slice().try_into().unwrap();
-    let mut plaintext = [0u8; MAX_PRIVATE_PLAINTEXT_LEN];
+    let mut plaintext = [0u8; LARGEST_PRIVATE_PLAINTEXT_LEN];
     assert_eq!(
         crypto::decrypt(
             &key(OWNER),
@@ -690,4 +690,119 @@ fn a_buffer_one_byte_short_is_refused_and_an_exact_one_is_enough() {
         block_on(format.seal(&sections, &mut short)).err(),
         Some(SealError::BufferTooSmall)
     );
+}
+
+#[test]
+fn an_insight_packet_is_signed_and_its_private_section_is_for_the_recipient_only() {
+    use rohi_telemetry_robonomics::InsightPayload;
+    use rohi_telemetry_robonomics::wire::device_v1::{EncryptedInsight, InsightSensor_};
+    use rohi_telemetry_robonomics::wire::limits::INSIGHT_MAX_ENVELOPE_LEN;
+    use rohi_telemetry_robonomics::wire::sensor_v1::{BME680_, SCD41_};
+
+    let fixture = Fixture::new();
+    let mut format: RobonomicsFormat<'_, MockSigner, Rng<'_>, Utc, &Mono, InsightPayload> =
+        RobonomicsFormat::insight(
+            &fixture.device,
+            Rng(&fixture.entropy),
+            &fixture.utc,
+            &fixture.mono,
+        );
+    assert_eq!(
+        format.supported(),
+        rohi_telemetry_robonomics::encoder::insight::supported()
+    );
+
+    let caps = Capabilities(&format);
+    let mut config = TelemetryConfig::<2>::default();
+    config
+        .set_public(0, local(&[BME680_TEMPERATURE, SCD4X_CO2]), &caps)
+        .unwrap();
+    config
+        .set_private(
+            0,
+            address(OWNER),
+            local(&[LOCATION, BME680_PRESSURE, SCD4X_HUMIDITY]),
+            &caps,
+        )
+        .unwrap();
+    let profile = *config.get(0).unwrap();
+    let mut snapshot = TelemetrySnapshot::<16, 8>::new(at(10_000));
+    let mut writer = snapshot.writer(SourceId::LOCAL);
+    writer.number(BME680_TEMPERATURE, 21.5, at(9_000)).unwrap();
+    writer
+        .number(BME680_PRESSURE, 100_800.0, at(9_000))
+        .unwrap();
+    writer.number(SCD4X_CO2, 640.0, at(9_000)).unwrap();
+    writer.number(SCD4X_HUMIDITY, 41.0, at(9_000)).unwrap();
+    writer.finish(Ok(()));
+    let mut writer = snapshot.writer(SourceId::LOCATION);
+    writer
+        .write(
+            LOCATION,
+            ObservationValue::Location(GeoPoint {
+                latitude: 52.52,
+                longitude: 13.405,
+                altitude_m: None,
+            }),
+            at(9_500),
+        )
+        .unwrap();
+    writer.finish(Ok(()));
+    let sections = prepare(&snapshot, 0, &profile, &format.supported()).unwrap();
+    let mut out = [0u8; INSIGHT_MAX_ENVELOPE_LEN];
+    let packet = block_on(format.seal(&sections, &mut out)).unwrap();
+    let bytes = packet.bytes().to_vec();
+
+    let (envelope, message) = envelope(&bytes);
+    let mut preimage = [0u8; 1024];
+    let len = signing_preimage(
+        &envelope.sensor_id,
+        &envelope.nonce,
+        &envelope.message,
+        &mut preimage,
+    )
+    .unwrap();
+    let verification =
+        ed25519_zebra::VerificationKey::try_from(envelope.sensor_id.as_slice()).unwrap();
+    let signature =
+        ed25519_zebra::Signature::from_bytes(envelope.signature.as_slice().try_into().unwrap());
+    verification.verify(&signature, &preimage[..len]).unwrap();
+    assert_eq!(
+        message.metadata().unwrap().timestamp,
+        1_700_000_100_000 - 2_000
+    );
+
+    let Some(Message_::Payload::Insight(insight)) = &message.payload else {
+        panic!("an insight payload");
+    };
+    assert_eq!(insight.public.len(), 2);
+    assert!(matches!(
+        insight.public[0].sensor,
+        Some(InsightSensor_::Sensor::Bme680(b))
+            if matches!(b.measurement, Some(BME680_::Measurement::Temperature(t)) if t.centi_celsius == 2150)
+    ));
+    assert!(matches!(
+        insight.public[1].sensor,
+        Some(InsightSensor_::Sensor::Scd41(s))
+            if matches!(s.measurement, Some(SCD41_::Measurement::Co2(c)) if c.ppm == 640)
+    ));
+    assert_eq!(insight.private.len(), 1);
+
+    let open = |recipient: &MockSigner| {
+        let encrypted: Encrypted = decode(&insight.private[0]).unwrap();
+        let sender = rohi_identity::PublicKey::from_slice(&encrypted.from).unwrap();
+        let nonce: [u8; 24] = encrypted.nonce.as_slice().try_into().unwrap();
+        let mut plaintext = [0u8; LARGEST_PRIVATE_PLAINTEXT_LEN];
+        crypto::decrypt(
+            recipient,
+            &sender,
+            &nonce,
+            &encrypted.ciphertext,
+            &mut plaintext,
+        )
+        .map(|len| decode::<EncryptedInsight>(&plaintext[..len]).unwrap())
+    };
+    assert_eq!(open(&key(OWNER)).unwrap().sensors.len(), 3);
+    assert!(open(&key(CITY)).is_err());
+    assert!(bytes.len() <= INSIGHT_MAX_ENVELOPE_LEN);
 }

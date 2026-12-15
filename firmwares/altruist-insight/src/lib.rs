@@ -15,7 +15,8 @@
 //  limitations under the License.
 //
 ///////////////////////////////////////////////////////////////////////////////
-#![no_std]
+
+#![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(
     not(test),
     deny(
@@ -24,18 +25,21 @@
         clippy::panic,
         clippy::unreachable,
         clippy::todo,
-        clippy::unimplemented
+        clippy::unimplemented,
+        reason = "firmware must not panic: handle the error, see AGENTS.md"
     )
 )]
 
-//! Headless Altruist Insight firmware and its portable service composition.
+//! Altruist Insight firmware: the Insight Wall composition, its ESP32-C6 platform and a host `std` platform.
 //!
 //! # Overview
 //!
-//! This independent `no_std` application uses the Insight HAL and SCD4x and BME680 drivers.
-//! The `esp32c6` feature enables the `altruist-insight-firmware` binary.
-//! Wi-Fi and NTP run independently of sensing. Identity provisioning is optional;
-//! connectivity and telemetry uplinks are not integrated.
+//! The crate composes the headless **Insight Wall** service set from portable ROHI services: sensors (BME680 and
+//! SCD41), wireless (Wi-Fi/IP/BLE), NTP time, location, device identity, connectivity and Robonomics telemetry,
+//! persistent logging, system and control (BLE and WebSocket). There is no display, UI or display service. The
+//! composition is the only one of this crate and is selected by the `insight-wall` feature (on by default).
+//! Wi-Fi, NTP and the uplink run independently of sensing: the sensors start and acquire without a network,
+//! an identity or synchronized time, and an uplink that comes back needs no restart of the sensor pipeline.
 //!
 //! # Quick Example
 //!
@@ -44,73 +48,73 @@
 //! assert!(altruist_insight::BLE_CONFIG.name.is_none());
 //! ```
 //!
-//! # Core Concepts
+//! # Platforms
 //!
-//! [`config::Configuration`] owns persistent logging and wireless overrides and identity.
-//! [`runtime`] owns the sensor event queue and snapshot requests.
-//! [`control`] composes the sensors, wireless, time, identity, logging and system services;
-//! [`config::SENSOR_INVENTORY`] declares the expected sensors before any events.
-//! [`sensor`] identifies the SCD41 and BME680 models; common lifecycle,
-//! availability, measurements and errors belong to the `sensors` service.
-//!
-//! # Architecture and Integration
+//! A platform provides the backends and the Embassy tasks around the portable application (a task cannot be
+//! generic):
 //!
 //! ```text
-//! SCD41 / BME680 -> sensor runners -> event queue -> measurement owner -> sensors status
-//! BLE -> ControlHub -> Controller -> config / status / actions
-//! Wi-Fi -> IP -> NTP -> time status
-//! serial logger -> RAM log and tail -> logging diagnostics
+//!                      altruist-insight (this crate, portable)
+//!        config owner · bindings · control device · store · Wi-Fi manager
+//!        connectivity · telemetry · NTP time · identity · location · reboot · logging
+//!                              |
+//!            +-----------------+------------------+
+//!            |                                    |
+//!   `esp` module (feature esp32c6)        `host` module (feature std)
+//!   flash, radio, BLE, WebSocket,         file flash, simulated Wi-Fi, host IP, WebSocket and
+//!   I2C sensors (BME680, SCD41)           BlueZ BLE control, simulated BME680 and SCD41
 //! ```
 //!
-//! # API Navigation
+//! `std` and `esp32c6` exclude each other: build the host with `--no-default-features --features insight-wall,std`.
+//! Without a platform feature only the portable part is built.
 //!
-//! | Item | Purpose |
-//! |------|---------|
-//! | [`BLE_CONFIG`] | ROHI BLE GATT layout and advertised name prefix |
-//! | [`config`] | Persistent configuration adapter |
-//! | [`control`] | Portable service composition |
-//! | [`logging`] | Bounded RAM logging |
-//! | [`runtime`] | Single-owner measurement runtime |
-//! | [`time`] | Background NTP synchronization |
+//! # Core Concepts
+//!
+//! ```text
+//! SCD41 / BME680 -> sensor runners -> EVENTS (bounded) -> store task -> MeasurementStore
+//! ```
+//!
+//! Sensor tasks never touch the `MeasurementStore`; the store task is its only owner. Other tasks read
+//! measurements on demand through [`tasks::store::handle`], a bounded snapshot request to that owner.
+//! [`config`] owns the persistent sections and [`bindings`] publish them to their consumers.
+//! [`control`] composes the services; [`config::SENSOR_INVENTORY`] declares the expected sensors before any
+//! events. [`sensor`] identifies the SCD41 and BME680 models; lifecycle, availability, measurements and errors
+//! belong to the `sensors` service.
 //!
 //! # Guarantees and Limitations
 //!
-//! Configuration failures do not prevent sensing or BLE startup. The sensor
-//! runner bounds I2C transactions and retries failures. BLE is open, without
-//! pairing or encryption. Logs are lost on reset; panic records remain in
-//! retained memory until reset policy expires them and appear in system status.
-//! Other Insight peripherals are not initialized.
-//! BLE exposes Wi-Fi credentials and identity secrets to passive listeners
-//! during provisioning, and nearby clients can mutate settings. NTP uses
-//! default servers and is unauthenticated. Hardware operation and resource
-//! high-water marks are not verified.
+//! Configuration failures do not prevent sensing or BLE startup. The sensor runner bounds I2C transactions and
+//! retries failures. BLE control is open, without pairing or encryption, in the current phase: it exposes Wi-Fi
+//! credentials and identity secrets to passive listeners during provisioning and lets nearby clients mutate
+//! settings. WebSocket control has its own handshake and encryption (see `docs/build/control-protocol.md`).
+//! NTP uses default servers and is unauthenticated. Hardware operation and resource high-water marks are not
+//! verified.
 
-/// Persistent configuration and its runtime publication.
+#[cfg(not(feature = "insight-wall"))]
+compile_error!(
+    "altruist-insight has one composition, the Insight Wall: enable the `insight-wall` feature (it is on by default)"
+);
+
+pub mod bindings;
+pub mod build;
 pub mod config;
-/// The sensors, logging and system service registries.
+pub mod connectivity;
 pub mod control;
-/// RAM logging without a flash log partition.
+pub mod identity;
+pub mod location;
 pub mod logging;
-/// Sensor events, the measurement owner and deferred reboot.
-pub mod runtime;
-/// Model identification adapters; common sensor status belongs to `sensors`.
+pub mod net;
+pub mod reboot;
 pub mod sensor;
-/// NTP-backed wall-clock service.
+pub mod tasks;
+pub mod telemetry;
 pub mod time;
 
-#[cfg(feature = "esp32c6")]
+#[cfg(feature = "esp")]
 pub mod esp;
 
-/// Open BLE control with a MAC-derived suffix and the standard ROHI GATT layout.
-pub const BLE_CONFIG: rohi_sdk::net::BleConfig = rohi_sdk::net::BleConfig {
-    name_prefix: "ALTRUIST-INSIGHT",
-    name: None,
-    gatt: rohi_sdk::net::BleGattSpec {
-        service: rohi_sdk::ble::uuid::SERVICE_UUID,
-        rx: rohi_sdk::ble::uuid::RX_CHARACTERISTIC_UUID,
-        tx: rohi_sdk::ble::uuid::TX_CHARACTERISTIC_UUID,
-    },
-};
+#[cfg(feature = "std")]
+pub mod host;
 
-/// Mutex shared by the firmware runtime primitives.
-pub type RawMutex = embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+pub use control::BLE_CONFIG;
+pub use tasks::RawMutex;

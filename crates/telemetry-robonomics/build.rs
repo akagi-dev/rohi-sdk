@@ -95,6 +95,54 @@ const LIMITS: &[(&str, usize, &str)] = &[
         462,
         "Maximum size of an encoded `crypto.v1.SignedEnvelope` this SDK produces, in bytes.",
     ),
+    (
+        "INSIGHT_MAX_PRIVATE_PLAINTEXT_LEN",
+        103,
+        "Maximum size of an encoded `device.v1.EncryptedInsight` before encryption, in bytes: one sensor entry for each measurement the Insight encoder supports at the largest size its schema allows.",
+    ),
+    (
+        "INSIGHT_MAX_ENCRYPTED_LEN",
+        194,
+        "Maximum size of an encoded `crypto.v1.Encrypted` (one private section of an Insight message), in bytes.",
+    ),
+    (
+        "INSIGHT_MAX_MESSAGE_LEN",
+        316,
+        "Maximum size of an encoded `core.v1.Message` with an `Insight` payload, in bytes.",
+    ),
+    (
+        "INSIGHT_MAX_ENVELOPE_LEN",
+        437,
+        "Maximum size of an encoded `crypto.v1.SignedEnvelope` with an `Insight` payload, in bytes.",
+    ),
+];
+
+/// The larger of the Urban and the Insight bound, for what is shared by both payloads.
+const LARGEST: &[(&str, &str, &str, &str)] = &[
+    (
+        "LARGEST_PRIVATE_PLAINTEXT_LEN",
+        "MAX_PRIVATE_PLAINTEXT_LEN",
+        "INSIGHT_MAX_PRIVATE_PLAINTEXT_LEN",
+        "Largest private plaintext of any payload, in bytes.",
+    ),
+    (
+        "LARGEST_ENCRYPTED_LEN",
+        "MAX_ENCRYPTED_LEN",
+        "INSIGHT_MAX_ENCRYPTED_LEN",
+        "Largest encoded private section of any payload, in bytes.",
+    ),
+    (
+        "LARGEST_MESSAGE_LEN",
+        "MAX_MESSAGE_LEN",
+        "INSIGHT_MAX_MESSAGE_LEN",
+        "Largest encoded message of any payload, in bytes.",
+    ),
+    (
+        "LARGEST_ENVELOPE_LEN",
+        "MAX_ENVELOPE_LEN",
+        "INSIGHT_MAX_ENVELOPE_LEN",
+        "Largest signed envelope of any payload, in bytes.",
+    ),
 ];
 
 fn limit(name: &str) -> u32 {
@@ -102,6 +150,14 @@ fn limit(name: &str) -> u32 {
         .iter()
         .find(|(n, _, _)| *n == name)
         .map(|(_, value, _)| *value as u32)
+        .expect("unknown limit")
+}
+
+fn largest(name: &str) -> u32 {
+    LARGEST
+        .iter()
+        .find(|(n, _, _, _)| *n == name)
+        .map(|(_, urban, insight, _)| limit(urban).max(limit(insight)))
         .expect("unknown limit")
 }
 
@@ -114,6 +170,11 @@ fn main() {
 
     let mut limits = String::new();
     for (name, value, doc) in LIMITS {
+        writeln!(limits, "/// {doc}\npub const {name}: usize = {value};").unwrap();
+    }
+    // What both payloads need: the bounds of the generated types and of the working buffers.
+    for (name, urban, insight, doc) in LARGEST {
+        let value = limit(urban).max(limit(insight));
         writeln!(limits, "/// {doc}\npub const {name}: usize = {value};").unwrap();
     }
     fs::write(out_dir.join("limits.rs"), limits).expect("write limits.rs");
@@ -137,43 +198,48 @@ fn main() {
     let bytes = [
         (".crypto.v1.SignedEnvelope.sensor_id", "ED25519_KEY_LEN"),
         (".crypto.v1.SignedEnvelope.nonce", "MAX_NONCE_LEN"),
-        (".crypto.v1.SignedEnvelope.message", "MAX_MESSAGE_LEN"),
+        (".crypto.v1.SignedEnvelope.message", "LARGEST_MESSAGE_LEN"),
         (
             ".crypto.v1.SignedEnvelope.signature",
             "ED25519_SIGNATURE_LEN",
         ),
     ];
     for (path, name) in bytes {
-        generator.configure(path, Config::new().max_bytes(limit(name)));
+        let size = if name.starts_with("LARGEST") {
+            largest(name)
+        } else {
+            limit(name)
+        };
+        generator.configure(path, Config::new().max_bytes(size));
     }
 
-    // Private sections are produced for `Urban` only: each is one encoded
-    // `crypto.v1.Encrypted`. Batches and the `Insight` payload are not used by
-    // this SDK; they are not generated and decoding skips them.
-    generator.configure(
-        ".device.v1.Urban.private",
-        Config::new()
-            .max_len(limit("MAX_PRIVATE_SECTIONS"))
-            .max_bytes(limit("MAX_ENCRYPTED_LEN")),
-    );
+    // Private sections are produced for `Urban` and `Insight`: each is one encoded
+    // `crypto.v1.Encrypted`. Batches are not used by this SDK; they are not generated and
+    // decoding skips them.
+    for (path, name) in [
+        (".device.v1.Urban.private", "MAX_ENCRYPTED_LEN"),
+        (".device.v1.Insight.private", "INSIGHT_MAX_ENCRYPTED_LEN"),
+    ] {
+        generator.configure(
+            path,
+            Config::new()
+                .max_len(limit("MAX_PRIVATE_SECTIONS"))
+                .max_bytes(limit(name)),
+        );
+    }
     for (path, size) in [
         (".crypto.v1.Encrypted.algorithm", 9),
         (".crypto.v1.Encrypted.from", limit("ED25519_KEY_LEN")),
         (".crypto.v1.Encrypted.nonce", limit("NONCE_XCHACHA_LEN")),
         (
             ".crypto.v1.Encrypted.ciphertext",
-            limit("MAX_PRIVATE_PLAINTEXT_LEN") + 16,
+            largest("LARGEST_PRIVATE_PLAINTEXT_LEN") + 16,
         ),
     ] {
         let config = Config::new().max_bytes(size);
         generator.configure(path, config);
     }
-    for path in [
-        ".crypto.v1.SignedEnvelopeBatch",
-        ".device.v1.Insight.private",
-    ] {
-        generator.configure(path, Config::new().skip(true));
-    }
+    generator.configure(".crypto.v1.SignedEnvelopeBatch", Config::new().skip(true));
 
     generator
         .compile_protos(PROTOS, out_dir.join("connectivity.rs"))

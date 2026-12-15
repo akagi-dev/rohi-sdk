@@ -8,44 +8,157 @@ homepage.workspace = true
 repository.workspace = true
 description = "Headless Altruist Insight firmware."
 
+[badges]
+maintenance = { status = "actively-developed" }
+
+[lib]
+name = "altruist_insight"
+
 [[bin]]
 name = "altruist-insight-firmware"
 path = "src/bin/firmware.rs"
-required-features = ["esp32c6"]
+required-features = ["esp"]
+
+[[bin]]
+name = "altruist-insight"
+path = "src/bin/main.rs"
+required-features = ["std"]
 
 [dependencies]
+# The portable application: services, bindings, configuration owner and control composition. It runs on
+# every platform that provides the backends (ESP with the `esp32c6` feature, the host with the `std` feature).
 rohi-sdk = { workspace = true, features = [
-  "config", "service", "sensors", "hal", "time", "logging", "system",
-  "control", "ble", "identity", "ntp", "embassy-time",
+  "config",
+  "service",
+  "sensors",
+  "hal",
+  "time",
+  "net",
+  "ntp",
+  "identity",
+  "location",
+  "logging",
+  "system",
+  "control",
+  "ble",
+  "endpoints",
+  "connectivity-packet-export",
+  "connectivity-http",
+  "telemetry-sensors",
+  "telemetry-location",
+  "telemetry-robonomics",
+  "embassy-time",
 ] }
 embassy-executor.workspace = true
 embassy-time.workspace = true
 embassy-sync.workspace = true
 embassy-futures.workspace = true
 static_cell.workspace = true
-log.workspace = true
 heapless.workspace = true
+log.workspace = true
+
+# Host platform, only with the `std` feature.
+clap = { workspace = true, optional = true }
+env_logger = { workspace = true, optional = true }
+ctrlc = { workspace = true, optional = true }
+critical-section = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+# ESP platform, only with the `esp32c6` feature.
 esp-hal = { workspace = true, optional = true }
 esp-println = { workspace = true, optional = true }
 esp-bootloader-esp-idf = { workspace = true, optional = true }
 esp-rtos = { workspace = true, optional = true }
 embassy-embedded-hal = { workspace = true, optional = true }
+embedded-io-async = { workspace = true, optional = true }
 
 [features]
-default = []
-esp32c6 = [
-  "rohi-sdk/esp32c6",
+# The Insight Wall composition: the headless service set of the Wall deployment. It is the only composition
+# of this crate, so it is on by default and required (see `src/lib.rs`).
+#
+# Platforms: `esp32c6` (the default, hardware) or `std` (a host process, with `std-ws` and/or `std-ble` as
+# control transports and `sensor-simulator` for simulated BME680 and SCD41 sensors). The two exclude each
+# other: build the host with `--no-default-features --features insight-wall,std[,...]`.
+default = ["insight-wall", "esp32c6"]
+insight-wall = []
+std = [
+  "rohi-sdk/sim",
+  "embassy-executor/platform-std",
+  "embassy-executor/executor-thread",
+  "embassy-time/std",
+  "dep:clap",
+  "dep:env_logger",
+  "dep:ctrlc",
+  "dep:critical-section",
+  "dep:zeroize",
+]
+# LZ4 compressed log segments (`.log.lz4`). Off by default: plain-text segments, no codec in the image.
+lz4 = ["rohi-sdk/logging-lz4"]
+# ROHI control over WebSocket (loopback by default).
+std-ws = ["std"]
+# ROHI control over a BlueZ BLE peripheral (Linux).
+std-ble = ["std", "rohi-sdk/host-ble"]
+# Simulated BME680 and SCD41 sensors and scenarios.
+sensor-simulator = ["std", "rohi-sdk/sim-sensors"]
+esp = [
+  "rohi-sdk/esp",
+  "rohi-sdk/ws",
   "rohi-sdk/heap-stats",
-  "dep:esp-hal", "esp-hal/esp32c6",
-  "dep:esp-println", "esp-println/esp32c6", "esp-println/jtag-serial",
-  "dep:esp-bootloader-esp-idf", "esp-bootloader-esp-idf/esp32c6",
-  "dep:esp-rtos", "esp-rtos/esp32c6",
+  "dep:zeroize",
+  "dep:esp-hal",
+  "dep:esp-println",
+  "dep:esp-bootloader-esp-idf",
+  "dep:esp-rtos",
   "dep:embassy-embedded-hal",
+  "dep:embedded-io-async",
+]
+esp32c6 = [
+  "esp",
+  "esp-hal/esp32c6",
+  "esp-println/esp32c6",
+  "esp-println/jtag-serial",
+  "esp-bootloader-esp-idf/esp32c6",
+  "esp-rtos/esp32c6",
+  "rohi-sdk/esp32c6",
 ]
 
 [dev-dependencies]
+minicbor = { workspace = true, features = ["std"] }
 critical-section = { workspace = true, features = ["std"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["rt", "macros", "time", "sync", "io-util", "net"] }
+rohi = { path = "../../tools/rohi", default-features = false }
+rohi-control-proto.workspace = true
+rohi-control-ws.workspace = true
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 embassy-time = { workspace = true, features = ["std"] }
 embassy-executor = { workspace = true, features = ["platform-std", "executor-thread"] }
+
+[[test]]
+name = "std"
+required-features = ["std", "std-ws", "sensor-simulator"]
+
+[[test]]
+name = "std_plain"
+required-features = ["std", "std-ws"]
+
+[[test]]
+name = "std_logging"
+required-features = ["std", "std-ws"]
+
+[[test]]
+name = "std_ble"
+required-features = ["std", "std-ws", "std-ble"]
+
+[[test]]
+name = "std_system"
+required-features = ["std", "std-ws"]
+
+[[test]]
+name = "std_control"
+required-features = ["std", "std-ws"]
+
+[[test]]
+name = "std_telemetry"
+required-features = ["std", "std-ws"]

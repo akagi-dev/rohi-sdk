@@ -31,10 +31,9 @@
 //!
 //! `firmwares/altruist-urban/partitions-esp32c3.csv` (4 MB flash) and
 //! `partitions-esp32c6.csv` (8 MB flash) are mirrored by the constants of this
-//! module; a host test of this module keeps both in sync. The tables differ in
-//! the size of the `factory` partition and in where `rohi-log` sits: right after
-//! the configuration region on the ESP32-C3 (128 KiB), at the end of the flash on
-//! the ESP32-C6 (1 MiB).
+//! module; a host test of this module keeps both (and the Altruist Insight table) in sync. The
+//! tables differ in the sizes of the `factory` and `rohi-log` partitions (128 KiB on the
+//! ESP32-C3, 1 MiB on the ESP32-C6); on both `rohi-log` sits right after the configuration region.
 //!
 //! # Flash layout (Altruist Urban, ESP32-C3 4 MB / ESP32-C6 8 MB)
 //!
@@ -57,19 +56,20 @@
 //! The app area starts and ends on a 64 KiB boundary on both chips, so that two equal OTA
 //! slots can be carved out of it later (#29); no A/B OTA exists yet.
 //!
-//! ESP32-C6 (8 MB): the app starts at 0x20000 and the log is the last partition:
+//! ESP32-C6 (8 MB): the log follows the configuration region, the app ends the flash:
 //!
 //! ```text
-//! 0x020000  factory    app: 0x6E0000 bytes, up to 0x700000
-//! 0x700000  rohi-log   1 MiB, up to 0x800000
+//! 0x020000  rohi-log   1 MiB, up to 0x120000
 //!             254 ring sectors, then 2 format header sectors
+//! 0x120000  factory    app: 0x6E0000 bytes, up to 0x800000
 //! ```
 //!
 //! Moving or resizing `rohi-log` (as this layout did on the ESP32-C3, where the log used to be 512 KiB at 0x380000 and
 //! the app 0x360000 bytes from 0x20000) discards the old archive: the first start finds no format header in the new
 //! region and formats it. Nothing is migrated, and the application, configuration and NVS partitions are never
-//! touched by the format. The ESP32-C3 app moves, so the device must be reflashed with the new table (the runner does
-//! it).
+//! touched by the format. The app moves, so the device must be reflashed with the new table (the runner does
+//! it); the ESP32-C6 followed the ESP32-C3 later, when its log moved from the end of the flash to `0x20000` and its app
+//! from `0x20000` to `0x120000`.
 //!
 //! `cargo run` passes the table of the selected target to `espflash` (see
 //! `.cargo/config.toml`); run it from the repository root. The store sizes its
@@ -149,7 +149,7 @@ mod tests {
         log: (usize, usize),
     }
 
-    fn chips() -> [Chip; 2] {
+    fn chips() -> [Chip; 3] {
         [
             // `rohi-log` follows the configuration region, the app area ends the flash.
             Chip {
@@ -158,12 +158,19 @@ mod tests {
                 app: (0x4_0000, APP_REGION_SIZE_ESP32C3),
                 log: (0x2_0000, LOG_REGION_SIZE_ESP32C3),
             },
-            // `rohi-log` ends the flash.
+            // `rohi-log` follows the configuration region, the app area ends the flash.
             Chip {
                 csv: include_str!("../../../firmwares/altruist-urban/partitions-esp32c6.csv"),
                 flash_size: 8 << 20,
-                app: (0x2_0000, APP_REGION_SIZE_ESP32C6),
-                log: (0x70_0000, LOG_REGION_SIZE_ESP32C6),
+                app: (0x12_0000, APP_REGION_SIZE_ESP32C6),
+                log: (0x2_0000, LOG_REGION_SIZE_ESP32C6),
+            },
+            // The Altruist Insight table has the same layout and no `nvs` and `phy_init` rows.
+            Chip {
+                csv: include_str!("../../../firmwares/altruist-insight/partitions.csv"),
+                flash_size: 8 << 20,
+                app: (0x12_0000, APP_REGION_SIZE_ESP32C6),
+                log: (0x2_0000, LOG_REGION_SIZE_ESP32C6),
             },
         ]
     }
@@ -202,26 +209,36 @@ mod tests {
     }
 
     #[test]
-    fn insight_has_compatible_config_and_no_flash_log_partition() {
+    fn insight_has_the_config_the_app_and_the_log_partition() {
         let table = rows(include_str!(
             "../../../firmwares/altruist-insight/partitions.csv"
         ));
-        assert_eq!(table.len(), 2);
+        assert_eq!(table.len(), 3);
         assert_eq!(table[0], (PARTITION_LABEL, "data", 0x1_0000, REGION_SIZE));
-        assert_eq!(table[1], ("factory", "app", 0x2_0000, 0x7E_0000));
-        assert!(table.iter().all(|row| row.0 != LOG_PARTITION_LABEL));
-        assert!(table[0].2 + table[0].3 <= table[1].2);
-        for row in &table {
-            assert_eq!(row.2 % SECTOR_SIZE, 0);
-            assert_eq!(row.3 % SECTOR_SIZE, 0);
-        }
-        assert_eq!(table[1].2 % 0x1_0000, 0);
-        assert_eq!(table[1].2 + table[1].3, 8 << 20);
+        assert_eq!(
+            table[1],
+            (
+                LOG_PARTITION_LABEL,
+                "data",
+                0x2_0000,
+                LOG_REGION_SIZE_ESP32C6
+            )
+        );
+        assert_eq!(
+            table[2],
+            ("factory", "app", 0x12_0000, APP_REGION_SIZE_ESP32C6)
+        );
+        assert_eq!(
+            table[1].2 + table[1].3,
+            table[2].2,
+            "no gap between the log and the app"
+        );
+        assert_eq!(table[2].2 + table[2].3, 8 << 20);
     }
 
     #[test]
     fn the_esp32c3_log_follows_the_configuration_and_the_app_ends_the_flash() {
-        let [c3, _] = chips();
+        let [c3, _, _] = chips();
         // No gap between the log and the app, and the app is what is left of
         // the 4 MiB: 0x3C0000, as large as with the log at the end.
         assert_eq!(c3.log.0, 0x2_0000);

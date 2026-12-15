@@ -23,7 +23,7 @@
 ## 🔌 Supported hardware
 
 * Altruist Urban on **ESP32-C3** and **ESP32-C6** (the C6 pin map is not yet verified on hardware).
-* Altruist Insight on **ESP32-C6**: headless SCD41 and BME680 sensing, open BLE Control, Wi-Fi/IP and NTP; not yet verified on hardware. See [build, connection and security notes](docs/getting-started/build-and-test.md#altruist-insight-headless-esp32-c6).
+* Altruist Insight on **ESP32-C6**: the headless Insight Wall (SCD41 and BME680 sensing, BLE and WebSocket Control, Wi-Fi/IP, NTP, persistent logging and Robonomics telemetry), also as a host `std` process; not yet verified on hardware. See [build, connection and security notes](docs/getting-started/build-and-test.md#altruist-insight-wall-headless-esp32-c6-and-host).
 * What is implemented, integrated, built and verified per board: the [support matrix](docs/support/overview.md) (machine-readable: [`device-matrix.toml`](device-matrix.toml)).
 
 
@@ -61,7 +61,7 @@ More: [usage examples](examples/src/bin) and the **[ROHI SDK Book](https://rohi.
 |------|---------|
 | [`crates/`](crates) | SDK libraries: `rohi-sensors`, `rohi-hal`, `rohi-config`, `rohi-net`, `rohi-control*` and their ESP and `std` platform crates (`rohi-net-std`, `rohi-sim`) |
 | [`firmwares/altruist-urban`](firmwares/altruist-urban) | [Altruist Urban](https://robonomics.network/devices/altruist/) firmware |
-| [`firmwares/altruist-insight`](firmwares/altruist-insight) | Headless Insight: SCD41 and BME680 sensing, BLE Control, Wi-Fi/IP and NTP |
+| [`firmwares/altruist-insight`](firmwares/altruist-insight) | Headless Insight Wall: SCD41 and BME680 sensing, BLE and WebSocket Control, Wi-Fi/IP, NTP, logging and telemetry; ESP32-C6 firmware and host `std` mode |
 | [`firmwares/altruist-urban`](firmwares/altruist-urban) `--features std` | the same application as a host process: host IP, WebSocket and BlueZ BLE control, optional simulated sensors (`cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator`) |
 | [`examples/`](examples/src/bin) | one hardware example per sensor and a configuration self-test |
 | [`tools/rohi`](tools/rohi) | BLE and WebSocket (`ws://HOST:PORT/`) client library and command line tool |

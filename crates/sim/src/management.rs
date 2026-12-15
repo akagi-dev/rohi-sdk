@@ -107,6 +107,12 @@ fn snapshot_text(snapshot: &MeasurementsSnapshot) -> String {
         }
         measurement(&mut out, "bmx280.pressure", &bmx.pressure);
     }
+    if let Some(bme) = &m.bme680 {
+        measurement(&mut out, "bme680.temperature", &bme.temperature);
+        measurement(&mut out, "bme680.humidity", &bme.humidity);
+        measurement(&mut out, "bme680.pressure", &bme.pressure);
+        measurement(&mut out, "bme680.gas_resistance", &bme.gas_resistance);
+    }
     if let Some(scd) = &m.scd4x {
         measurement(&mut out, "scd4x.co2", &scd.co2);
         measurement(&mut out, "scd4x.temperature", &scd.temperature);

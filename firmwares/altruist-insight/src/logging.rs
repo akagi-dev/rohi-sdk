@@ -16,97 +16,161 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
+//! Persistent logging of the Altruist Insight: the portable part.
+//!
+//! ```text
+//! info!(..) ─► log facade ─► platform logger ─┬─► console (esp-println, stderr)
+//!                                             └─► LogSink (level from the `logging` section)
+//!                                                     │ bounded queue, never blocks
+//!                                                     ▼
+//!                                                logging task ─► LogStorage (platform)
+//! ```
+//!
+//! The persistent level, the storage, the codec and the sizes are the `logging`
+//! config section: the firmware policy is `warn` in a release build and `info`
+//! in a development build, and a commit applies without a restart (see
+//! [`crate::bindings::LoggingBinding`]). The console keeps a level of its own.
+//!
+//! The platform owns what is physical: the log storage (the `rohi-log` flash
+//! partition on the ESP, a file on the host), the `log` backend that fans out to
+//! the console and the sink, and the Embassy task that drives the runtime (a task
+//! cannot be generic). This module has the parts every platform shares: the
+//! queue and read sizes, the aliases of the runtime and of the service for the
+//! [`Backends`](rohi_sdk::logging::Backends) of a platform, and the initial configuration.
+//!
+//! The RAM tail is served by the `logging.tail` action, one bounded page per
+//! request. Its **session** identifies a start to a client that follows it. Each
+//! platform sets a fresh random token when it starts the logging task (the
+//! hardware RNG on the ESP, a process-seeded hash on the host). It is
+//! deliberately not the boot counter of the configuration storage: that counter
+//! can fail to be read or written, and a repeated value would let a client take
+//! the records of a new start for those of the old one.
+
 use rohi_sdk::config::Override;
-use rohi_sdk::logging::storage::{RamLogStorage, RamMedium, RingStorage};
-use rohi_sdk::logging::{
-    Backends, LogClock, LogLevel, LogStorageKind, Logging, LoggingConfig, LoggingOverrides,
-    LoggingService,
-};
-use rohi_sdk::time::{Clock, EmbassyClock, UnixTime};
+use rohi_sdk::logging::{Logging, LoggingConfig, LoggingOverrides, LoggingService};
 
-use crate::RawMutex;
+use crate::tasks::RawMutex;
+use crate::time::Time;
 
-/// Monotonic record timestamps, without a wall-clock synchronization source.
-#[derive(Clone, Copy)]
-pub struct Monotonic;
+/// Records the persistent log queue holds between the logging calls and the
+/// logging task.
+///
+/// - Consumer: `rohi_sdk::logging::LogSink`, one `LogRecord` of about 200 bytes
+///   per entry, so this is about 5 KiB of static RAM.
+/// - Why: the task takes the queue empty every time it runs; the depth covers
+///   a burst of boot messages before the task and the storage are up, and the
+///   stall while a flash sector is erased (tens of milliseconds).
+/// - Exhausted: the new record is dropped and counted in the `dropped_records`
+///   status field of the `logging` service; the caller never waits.
+/// - Host: 128, a process has the memory and a debug build persists `debug`
+///   records, so its boot burst is several times that of a chip.
+/// - Measured: not measured.
+#[cfg(feature = "std")]
+pub const QUEUE_DEPTH: usize = 128;
 
-impl LogClock for Monotonic {
-    fn monotonic_ms(&self) -> u64 {
-        EmbassyClock.now().millis
-    }
+#[cfg(not(feature = "std"))]
+pub const QUEUE_DEPTH: usize = 24;
 
-    fn wall_time(&self) -> Option<UnixTime> {
-        None
+/// Records the RAM tail of the `logging` service keeps for the `logging.tail`
+/// action.
+///
+/// - Consumer: `rohi_sdk::logging::LogSink` keeps this many `LogRecord`s of
+///   about 200 bytes in a ring, so 8 records are about 1.6 KiB of static RAM.
+///   Nothing is allocated per request: a page of at most 512 bytes of whole
+///   lines is written straight into the reply, from at most `TAIL_RECORDS`
+///   records copied out one at a time.
+/// - Why: `rohi logs` shows what just happened, not history; the archive in
+///   flash is `logging.download`. A small ring also keeps the static RAM and
+///   the main stack of the ESP32-C3 untouched.
+/// - Exhausted: the oldest record is overwritten; a client that follows the
+///   tail and fell behind sees a jump in the sequence numbers.
+/// - ESP32-C6: 8.
+/// - Host: 32, a process has the memory.
+/// - Measured: `.data` of the firmware, see `docs/validation/resource-budget.md`.
+#[cfg(feature = "std")]
+pub const TAIL_RECORDS: usize = 32;
+
+#[cfg(not(feature = "std"))]
+pub const TAIL_RECORDS: usize = 8;
+
+/// The logging runtime over the backends `K` of a platform.
+pub type Runtime<K> = Logging<RawMutex, &'static Time, K, QUEUE_DEPTH, TAIL_RECORDS>;
+
+/// The `logging` service of the control plane over the backends `K` of a
+/// platform.
+pub type Service<K> =
+    LoggingService<'static, RawMutex, &'static Time, K, QUEUE_DEPTH, TAIL_RECORDS>;
+
+/// Retention budget: the 1 MiB `rohi-log` partition of the ESP32-C6 and the host image.
+pub const RETENTION_BYTES: u32 = rohi_sdk::logging::DEFAULT_RETENTION_BYTES;
+
+/// Segment size: 64 KiB, sixteen erase sectors.
+pub const SEGMENT_BYTES: u32 = rohi_sdk::logging::DEFAULT_SEGMENT_BYTES;
+
+const fn persistent_level(development: bool) -> rohi_sdk::logging::LogLevel {
+    if development {
+        rohi_sdk::logging::DEVELOPMENT_LEVEL
+    } else {
+        rohi_sdk::logging::PRODUCTION_LEVEL
     }
 }
 
-/// Volatile internal log storage; SD is deliberately unavailable.
-pub struct RamBackends;
-
-impl Backends for RamBackends {
-    type Storage = RamLogStorage<4>;
-
-    async fn open(&mut self, kind: LogStorageKind) -> Option<Self::Storage> {
-        match kind {
-            LogStorageKind::Internal => Some(RingStorage::new(RamMedium::new())),
-            LogStorageKind::Sd => None,
-        }
-    }
-}
-
-/// The bounded logging runtime: 24 queued records and eight RAM-tail records.
-pub type Runtime = Logging<RawMutex, Monotonic, RamBackends, 24, 8>;
-/// The existing logging diagnostic service over the RAM runtime.
-pub type Service = LoggingService<'static, RawMutex, Monotonic, RamBackends, 24, 8>;
-
-/// RAM ring policy: two data sectors, with two more sectors for ring headers.
+/// What a build persists before the stored configuration is applied: the
+/// default section with the persistent level of the build profile and the
+/// retention and segment size of the chip.
 pub const INITIAL: LoggingConfig = LoggingConfig {
-    level: LogLevel::Info,
-    storage: LogStorageKind::Internal,
-    retention_bytes: 8192,
-    segment_bytes: 4096,
-    flush_interval_ms: 1000,
+    level: persistent_level(cfg!(debug_assertions)),
+    retention_bytes: RETENTION_BYTES,
+    segment_bytes: SEGMENT_BYTES,
+    ..LoggingConfig::DEFAULT
 };
 
-/// Returns the firmware policy layered below persisted user overrides.
-pub fn overrides() -> LoggingOverrides {
+/// The firmware policy of the `logging` section: the level of the build
+/// profile and the retention and segment size of the chip. It sits between the
+/// defaults and the user overrides, so a user value stays authoritative.
+pub fn firmware_overrides(development: bool) -> LoggingOverrides {
     LoggingOverrides {
-        level: Override::Value(INITIAL.level),
-        retention_bytes: Override::Value(INITIAL.retention_bytes),
-        segment_bytes: Override::Value(INITIAL.segment_bytes),
-        flush_interval_ms: Override::Value(INITIAL.flush_interval_ms),
-        ..LoggingOverrides::default()
+        retention_bytes: Override::Value(RETENTION_BYTES),
+        segment_bytes: Override::Value(SEGMENT_BYTES),
+        ..LoggingConfig::firmware_overrides(development)
     }
-}
-
-/// The one RAM logging runtime, driven by the ESP logging task.
-pub static LOGGING: Runtime = Logging::new(Monotonic, RamBackends, INITIAL);
-
-/// Publishes committed logging settings synchronously.
-pub fn apply(config: LoggingConfig) {
-    LOGGING.apply(config);
 }
 
 #[cfg(test)]
 mod tests {
+    use rohi_sdk::config::materialize;
+
     use super::*;
-    use embassy_futures::block_on;
-    use rohi_sdk::logging::storage::{Limits, LogStorage};
 
     #[test]
-    fn log_backend_is_volatile_and_reports_sd_unavailable() {
-        let mut backends = RamBackends;
-        assert!(block_on(backends.open(LogStorageKind::Sd)).is_none());
-        let mut storage = block_on(backends.open(LogStorageKind::Internal)).unwrap();
-        let limits = Limits {
-            retention_bytes: INITIAL.retention_bytes,
-            segment_bytes: INITIAL.segment_bytes,
+    fn the_chip_policy_is_what_the_section_starts_from() {
+        for development in [false, true] {
+            let effective =
+                materialize::<LoggingConfig>(&firmware_overrides(development), &Default::default());
+            assert_eq!(effective.retention_bytes, RETENTION_BYTES);
+            assert_eq!(effective.segment_bytes, SEGMENT_BYTES);
+            assert_eq!(effective.validate(), Ok(()));
+        }
+        assert_eq!(INITIAL.retention_bytes, RETENTION_BYTES);
+        assert_eq!(INITIAL.segment_bytes, SEGMENT_BYTES);
+        assert_eq!(INITIAL.validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_user_overrides_beat_the_chip_policy() {
+        let user = LoggingOverrides {
+            retention_bytes: Override::Value(128 * 1024),
+            segment_bytes: Override::Value(8 * 1024),
+            ..Default::default()
         };
-        block_on(storage.recover()).unwrap();
-        block_on(storage.begin_segment(INITIAL.compression(), limits)).unwrap();
-        let stats = block_on(storage.stats()).unwrap();
-        assert_eq!(stats.capacity_bytes, 8192);
-        assert_eq!(stats.records, 0);
-        assert!(INITIAL.validate().is_ok());
+        let effective = materialize::<LoggingConfig>(&firmware_overrides(false), &user);
+        assert_eq!(effective.retention_bytes, 128 * 1024);
+        assert_eq!(effective.segment_bytes, 8 * 1024);
+    }
+
+    #[test]
+    fn the_default_policy_is_the_section_default() {
+        assert_eq!(RETENTION_BYTES, LoggingConfig::DEFAULT.retention_bytes);
+        assert_eq!(SEGMENT_BYTES, LoggingConfig::DEFAULT.segment_bytes);
     }
 }
