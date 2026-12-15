@@ -82,6 +82,20 @@ function images(t) {
   return dir;
 }
 
+test('nightly image paths match the profiles and targets of their build aliases', () => {
+  const root = path.join(__dirname, '../..');
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/nightly.yml'), 'utf8');
+  const config = fs.readFileSync(path.join(root, '.cargo/config.toml'), 'utf8');
+  const entries = [...workflow.matchAll(/^\s+- firmware: (\S+)\n\s+chip: (\S+)\n\s+build: (\S+)\n\s+target: (\S+)\n\s+profile: (\S+)/gm)];
+  assert.equal(entries.length, 3);
+  for (const [, firmware, chip, build, target, profile] of entries) {
+    const alias = config.match(new RegExp(`^${build} = "([^"]+)"$`, 'm'));
+    assert.ok(alias, `missing alias ${build}`);
+    assert.ok(alias[1].includes(`--profile ${profile} `), `${firmware}/${chip}: profile mismatch`);
+    assert.ok(alias[1].includes(`--target ${target}`), `${firmware}/${chip}: target mismatch`);
+  }
+});
+
 test('publication replaces assets, records hashes, and skips only complete releases', async t => {
   const dir = images(t);
   const { state, api } = fixture();
