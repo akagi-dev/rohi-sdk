@@ -5,6 +5,6 @@
 # 4 KiB (a ring and two format header sectors). Its size must match
 # `rohi_config_esp::layout::LOG_REGION_SIZE_ESP32C6`.
 # Name, Type, SubType, Offset, Size, Flags
-rohi-cfg, data, 0x40, 0x10000, 0x4000,
-rohi-log, data, 0x40, 0x20000, 0x100000,
+rohi-cfg, data, undefined, 0x10000, 0x4000,
+rohi-log, data, undefined, 0x20000, 0x100000,
 factory, app, factory, 0x120000, 0x6E0000,
