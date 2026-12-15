@@ -251,7 +251,6 @@ def main(argv=None):
     copy(PARTITIONS, args.out / "partitions.csv")
     (args.out / "sections.txt").write_text(sections_text + "\n")
     image = args.out / "app.bin"
-    # espflash's partition parser may reject Insight's custom data subtype.
     # Only the app partition affects the application image and its size check.
     factory_table = args.out / "factory-partition.csv"
     factory_table.write_text(f"factory,app,factory,0x{offset:x},0x{capacity:x},\n")

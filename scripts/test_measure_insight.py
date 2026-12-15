@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Focused tests for Insight image reporting."""
 
+import csv
 import importlib.util
 import json
 import unittest
@@ -14,6 +15,14 @@ spec.loader.exec_module(measure)
 
 
 class MeasureInsightTests(unittest.TestCase):
+    def test_rohi_partitions_use_espflash_supported_subtype(self):
+        rows = csv.reader(line for line in measure.PARTITIONS.read_text().splitlines()
+                          if not line.lstrip().startswith("#"))
+        partitions = {row[0].strip(): [field.strip() for field in row[1:]]
+                      for row in rows if row}
+        self.assertEqual(partitions["rohi-cfg"][:2], ["data", "undefined"])
+        self.assertEqual(partitions["rohi-log"][:2], ["data", "undefined"])
+
     def test_partition(self):
         self.assertEqual(measure.factory_partition(measure.PARTITIONS.read_text()), (0x120000, 0x6E0000))
         self.assertEqual(measure.factory_partition("factory,app,factory,0x20000,2M,\n"), (0x20000, 2 * 1024 * 1024))
