@@ -618,13 +618,13 @@ where
         let store = match ConfigStore::try_open(storage) {
             Ok(store) => store,
             Err(failure) => {
-                match failure.error {
+                match &failure.error {
                     ConfigError::CorruptStorage(reason) => error!(
                         "Configuration is CORRUPT ({}): committed data exists but is unreadable, \
                          not treating it as empty (format_storage recovers it)",
                         reason
                     ),
-                    ref error => error!("Configuration store unavailable: {}", error),
+                    error => error!("Configuration store unavailable: {}", error),
                 }
                 return Self::Unavailable {
                     reason: Unavailable::Open(erase(failure.error)),
