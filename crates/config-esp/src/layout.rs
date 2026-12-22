@@ -165,7 +165,7 @@ mod tests {
                 app: (0x12_0000, APP_REGION_SIZE_ESP32C6),
                 log: (0x2_0000, LOG_REGION_SIZE_ESP32C6),
             },
-            // The Altruist Insight table has the same layout and no `nvs` and `phy_init` rows.
+            // The Altruist Insight table has the same layout as the Urban ESP32-C6 one.
             Chip {
                 csv: include_str!("../../../firmwares/altruist-insight/partitions.csv"),
                 flash_size: 8 << 20,
@@ -213,7 +213,10 @@ mod tests {
         let table = rows(include_str!(
             "../../../firmwares/altruist-insight/partitions.csv"
         ));
-        assert_eq!(table.len(), 3);
+        assert_eq!(table.len(), 5);
+        assert_eq!(table[0].0, "nvs");
+        assert_eq!(table[1].0, "phy_init");
+        let table = &table[2..];
         assert_eq!(table[0], (PARTITION_LABEL, "data", 0x1_0000, REGION_SIZE));
         assert_eq!(
             table[1],
