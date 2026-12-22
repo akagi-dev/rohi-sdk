@@ -1,0 +1,26 @@
+{
+  "name": "rohi-flasher",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fetch-nightly": "node scripts/fetch-nightly.mjs public/firmware/nightly"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "esptool-js": "0.7.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/w3c-web-serial": "1.0.9",
+    "ajv": "8.20.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

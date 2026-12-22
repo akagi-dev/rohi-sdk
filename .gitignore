@@ -23,3 +23,8 @@ __pycache__/
 #.idea/
 .altruist-urban/
 .rohi-sim/
+
+# Web Flasher
+web/flasher/node_modules/
+web/flasher/dist/
+web/flasher/public/firmware/

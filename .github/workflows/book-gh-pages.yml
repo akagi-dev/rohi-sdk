@@ -5,6 +5,11 @@ on:
   push:
     branches: ["master"]
 
+  # Republishes the site when a new nightly release is published, so the Flasher serves the latest images
+  workflow_run:
+    workflows: ["Nightly firmware"]
+    types: [completed]
+
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -23,6 +28,7 @@ concurrency:
 jobs:
   # Build job
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -34,10 +40,30 @@ jobs:
         with:
           mdbook-version: '0.5.4'
       - run: sh -c "cd docs && mdbook build"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/flasher/package-lock.json
+      - name: Build the Flasher
+        working-directory: web/flasher
+        run: npm ci && npm test && npm run build
+      # GitHub release downloads send no CORS headers: stage the verified nightly images next to the Flasher
+      - name: Stage nightly firmware
+        working-directory: web/flasher
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/fetch-nightly.mjs dist/firmware/nightly
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cp -r docs/book/. site/
+          mkdir site/flasher
+          cp -r web/flasher/dist/. site/flasher/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: docs/book
+          path: site
 
   # Deployment job
   deploy:

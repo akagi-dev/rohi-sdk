@@ -26,6 +26,25 @@ jobs:
       - name: Check license header
         run: ./scripts/check-license.sh
 
+  flasher:
+    name: Web Flasher
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/flasher
+    steps:
+      - name: Checkout the source code
+        uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/flasher/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   checks:
     name: Checks
     runs-on: ubuntu-latest

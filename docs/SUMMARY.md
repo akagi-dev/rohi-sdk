@@ -9,6 +9,7 @@
 # Use a Device
 
 - [Getting started](use/getting-started.md)
+- [Install firmware from the browser](use/flasher.md)
 - [Desktop application](use/desktop/index.md)
   - [Discovery & connection](use/desktop/discovery.md)
   - [Configuration](use/desktop/configuration.md)

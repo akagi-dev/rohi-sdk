@@ -12,7 +12,7 @@ and BLE integration are not yet verified on hardware. See [Insight instructions 
 
 The reference firmware for the Altruist Urban is in [`firmwares/altruist-urban`](https://github.com/akagi-dev/rohi-sdk/tree/master/firmwares/altruist-urban).
 Build and flash it as described in [Quick start](../build/quick-start.md) and [First device](../getting-started/first-device.md).
-This repository does not publish pre-built firmware images.
+Development (nightly, unsigned) images can be installed from the browser with the [Flasher](flasher.md); there are no stable or signed releases yet.
 
 ## 3. Connect with a client
 

@@ -1,0 +1,156 @@
+[
+  {
+    "name": "unknown field",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "extra": 1
+    },
+    "error": "manifest-malformed"
+  },
+  {
+    "name": "wrong version",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "version": 2
+    },
+    "error": "manifest-malformed"
+  },
+  {
+    "name": "unsupported chip",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "target.chip": "esp32"
+    },
+    "error": "manifest-malformed"
+  },
+  {
+    "name": "bad commit",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "release.commit": "main"
+    },
+    "error": "manifest-malformed"
+  },
+  {
+    "name": "bad digest",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "components.3.sha256": "xyz"
+    },
+    "error": "manifest-malformed"
+  },
+  {
+    "name": "path traversal in file",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "components.3.file": "../firmware.bin"
+    },
+    "error": "manifest-malformed"
+  },
+  {
+    "name": "file of another chip",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "components.3.file": "altruist-urban-esp32c6-firmware.bin"
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "no OTA rollback bootloader",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "bootloader.ota_rollback": false
+    },
+    "error": "target-mismatch"
+  },
+  {
+    "name": "bootloader at wrong offset",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "components.0.offset": 4096
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "partition table at wrong offset",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "components.1.offset": 36864
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "app outside ota_0",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "components.3.offset": 196608
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "app writes into preserved partition",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "preserve": [
+        "nvs",
+        "phy_init",
+        "rohi-cfg",
+        "rohi-log",
+        "ota_0"
+      ]
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "partition beyond flash",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "partitions.6.size": 2097152
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "overlapping partitions",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "partitions.5.offset": 1048576
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "misaligned app partition",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "partitions.4.offset": 135168
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "unknown preserve name",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "preserve": [
+        "secrets"
+      ]
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "preserved and erased",
+    "base": "valid-urban-esp32c3.json",
+    "set": {
+      "erase": [
+        "nvs"
+      ]
+    },
+    "error": "layout-invalid"
+  },
+  {
+    "name": "factory app in the layout",
+    "base": "valid-urban-esp32c6.json",
+    "set": {
+      "partitions.4.subtype": "factory"
+    },
+    "error": "layout-invalid"
+  }
+]

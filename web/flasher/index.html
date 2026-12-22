@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Install official ROHI firmware on ESP32-C3 and ESP32-C6 devices from the browser over USB." />
+    <link rel="icon" href="data:," />
+    <title>ROHI Firmware Installer</title>
+  </head>
+  <body>
+    <header class="titlebar">
+      <span>ROHI FIRMWARE INSTALLER</span>
+      <nav>
+        <a href="../">Docs</a>
+        <a href="https://github.com/akagi-dev/rohi-sdk/releases">Releases</a>
+        <a href="https://github.com/akagi-dev/rohi-sdk/issues/88">About</a>
+      </nav>
+    </header>
+
+    <main class="wrap">
+      <h1>Install ROHI firmware over USB</h1>
+      <p class="lead">
+        Connect the device with a USB cable, choose the firmware and the chip, then press Install.
+        Needs desktop Chrome or Edge.
+      </p>
+
+      <ol class="steps">
+        <li><b>[1]</b> Choose the firmware</li>
+        <li><b>[2]</b> Choose the chip</li>
+        <li><b>[3]</b> Connect and install</li>
+      </ol>
+
+      <section class="panel" aria-label="Installer">
+        <div class="row">
+          <label>Firmware
+            <select id="firmware" disabled><option value="">Loading…</option></select>
+          </label>
+          <label>Channel
+            <select id="channel" disabled>
+              <option value="nightly">Nightly (development)</option>
+              <option value="stable" disabled>Stable (not published yet)</option>
+            </select>
+          </label>
+          <label>Chip
+            <select id="chip" disabled><option value="">Select chip</option></select>
+          </label>
+        </div>
+
+        <p id="build" class="build" hidden></p>
+
+        <div class="warning" role="note">
+          <strong>WARNING: development build, not signed.</strong>
+          The image is checked against the digest of its release, which detects a damaged download but does not prove who
+          built it. Installing replaces everything on the device: configuration, identity and stored logs.
+        </div>
+
+        <label class="consent"><input id="consent" type="checkbox" disabled /> I understand that this erases all data on the device.</label>
+
+        <button id="install" class="btn" disabled>[ Connect and install ]</button>
+        <div id="progress" class="progress" role="progressbar" aria-label="Installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <p id="unsupported" class="error" hidden>
+          This browser cannot install firmware over USB. Use a current desktop Chrome or Edge over HTTPS.
+        </p>
+      </section>
+
+      <details class="help">
+        <summary>Device not found?</summary>
+        <ul>
+          <li>Use a USB cable that carries data, and connect the board directly to the computer.</li>
+          <li>Hold the BOOT button while plugging in the board, or while pressing RESET, to enter download mode.</li>
+          <li>Close other programs that use the serial port (serial monitors, espflash, IDEs).</li>
+          <li>On Linux, add your user to the <code>dialout</code> group; on Windows, install the USB serial driver of your board.</li>
+        </ul>
+      </details>
+    </main>
+
+    <footer class="dock" aria-label="Serial console">
+      <div class="dock-bar">
+        <button id="dock-toggle" class="dock-toggle" aria-expanded="false" aria-controls="dock-body">
+          <span id="dock-arrow" aria-hidden="true">&#x25B2;</span> Serial <span id="dock-state">closed</span>
+        </button>
+        <span class="dock-actions">
+          <button id="console-open" class="btn small" disabled>[ Open ]</button>
+          <button id="console-reset" class="btn small" disabled>[ Reset ]</button>
+          <button id="console-clear" class="btn small" disabled>[ Clear ]</button>
+        </span>
+      </div>
+      <div id="dock-body" class="dock-body" hidden>
+        <p class="build">
+          Read-only device log over the USB serial port (115200 baud). After an install it attaches by itself and restarts the
+          device to show the boot log; otherwise press Open, then Reset to see it. The log stays in this page and is never
+          uploaded. Close it before installing.
+        </p>
+        <pre id="console-log" tabindex="0" aria-label="Serial log" aria-live="off"></pre>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
