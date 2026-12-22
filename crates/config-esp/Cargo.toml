@@ -22,9 +22,6 @@ rohi-storage.workspace = true
 embedded-storage.workspace = true
 log.workspace = true
 
-esp-storage = { workspace = true, features = [
-  "embedded-storage",
-], optional = true }
 esp-bootloader-esp-idf = { workspace = true, optional = true }
 esp-hal = { workspace = true, optional = true }
 
@@ -36,6 +33,6 @@ minicbor.workspace = true
 default = []
 # Concrete ESP flash driver and partition-table lookup. Exactly one chip
 # feature must be enabled by the final firmware build.
-esp32c3 = ["_esp", "esp-hal/esp32c3", "esp-storage/esp32c3", "esp-bootloader-esp-idf/esp32c3"]
-esp32c6 = ["_esp", "esp-hal/esp32c6", "esp-storage/esp32c6", "esp-bootloader-esp-idf/esp32c6"]
-_esp = ["dep:esp-storage", "dep:esp-bootloader-esp-idf", "dep:esp-hal"]
+esp32c3 = ["_esp", "esp-hal/esp32c3", "esp-bootloader-esp-idf/esp32c3"]
+esp32c6 = ["_esp", "esp-hal/esp32c6", "esp-bootloader-esp-idf/esp32c6"]
+_esp = ["dep:esp-bootloader-esp-idf", "dep:esp-hal"]

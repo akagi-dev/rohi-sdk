@@ -147,7 +147,7 @@ pub fn new(flash: F, region: FlashRegion) -> Result<Self, EspStorageError>
 ```
 
 Bad (hardware claim without evidence): "Tested on ESP32-C6, takes about 20 ms to erase."
-Good: "Erase duration is not measured; `esp-storage` runs flash routines in a critical section." State only what the
+Good: "Erase duration is not measured; the `esp-hal` flash driver runs flash routines in a critical section." State only what the
 [support matrix](../support/overview.md) and the validation pages record.
 
 A well-documented derive (from `rohi-service-derive`): the crate page has Overview, a runnable Quick Example, a table

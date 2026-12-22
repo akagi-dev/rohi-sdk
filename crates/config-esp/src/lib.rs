@@ -42,7 +42,7 @@
 //!
 //! With a chip feature, the `esp` module also finds the `rohi-cfg` data
 //! partition in the device partition table and builds the storage on the
-//! `esp-storage` driver (`esp::config_storage`). The [`layout`] module holds
+//! `esp-hal` flash driver (`esp::config_storage`). The [`layout`] module holds
 //! the partition label and the sector, slot and region sizes of the Altruist
 //! Urban partition tables.
 //!
@@ -55,7 +55,7 @@
 //! | Build | What it contains |
 //! |-------|------------------|
 //! | no chip feature (default, also the host) | [`layout`], [`FlashRegion`], [`EspConfigStorage`], [`EspStorageError`]: pure, generic over `embedded-storage`, host-tested |
-//! | `esp32c3` (target `riscv32imc-unknown-none-elf`) | adds the `esp` module and the `esp-storage` driver |
+//! | `esp32c3` (target `riscv32imc-unknown-none-elf`) | adds the `esp` module and the `esp-hal` flash driver |
 //! | `esp32c6` (target `riscv32imac-unknown-none-elf`) | the same for the ESP32-C6 |
 //! | both chip features | `compile_error!`: exactly one chip may be selected |
 //!
@@ -68,7 +68,7 @@
 //!
 //! The store over [`EspConfigStorage`], here on a RAM emulation of NOR flash
 //! (the hidden lines) so that it runs on the host. On a device the flash is
-//! `esp-storage`'s `FlashStorage` and the region comes from the partition
+//! `esp::EspFlash` and the region comes from the partition
 //! table (see below).
 //!
 //! ```
@@ -161,7 +161,7 @@
 //! - **Rewritable words.** The store programs a commit word a second time to
 //!   invalidate a slot before erasing it, so the flash must implement
 //!   [`MultiwriteNorFlash`](embedded_storage::nor_flash::MultiwriteNorFlash).
-//!   `esp_storage::FlashStorage` does; flash encryption would break that
+//!   `esp::EspFlash` does; flash encryption would break that
 //!   assumption and is not supported by this crate.
 //!
 //! # Architecture & Integration
@@ -171,7 +171,7 @@
 //!                      │  ConfigStorage
 //!                  EspConfigStorage<F>            this crate   (region, bounds, alignment)
 //!                      │  embedded-storage NorFlash + MultiwriteNorFlash
-//!                  esp_storage::FlashStorage      chip feature (ROM flash routines)
+//!                  esp::EspFlash                  chip feature (ROM flash routines)
 //!
 //! Flash of the Altruist Urban (partitions-esp32c3.csv / partitions-esp32c6.csv)
 //!   0x09000  nvs        0x6000
@@ -184,7 +184,7 @@
 //! | Crate | Role |
 //! |-------|------|
 //! | [`rohi_config`] | the store and the [`ConfigStorage`](rohi_config::ConfigStorage) trait this crate implements |
-//! | `esp-storage`, `esp-bootloader-esp-idf`, `esp-hal` | flash driver, partition table parser and the `FLASH` peripheral the lookups read the table through (chip features only; `esp-storage` is re-exported as `esp::esp_storage`) |
+//! | `esp-bootloader-esp-idf`, `esp-hal` | partition table parser, and the flash driver and `FLASH` peripheral that `esp::EspFlash` and the lookups use (chip features only) |
 //! | `firmwares/altruist-urban` | owns the one store at runtime and ships the partition tables |
 //!
 //! ## Runtime ownership in the Altruist Urban firmware
@@ -222,7 +222,7 @@
 //! | [`FlashRegion`] | bounded flash window with overflow-safe region-relative addressing |
 //! | [`EspStorageError`] | typed platform errors (`OutOfBounds`, `InvalidAlignment`, `InvalidRegion`, `ReadFailed`, `WriteFailed`, `EraseFailed`) |
 //! | [`layout`] | partition label, sector, slot and region sizes, kept in sync with the partition tables by a host test |
-//! | `esp::config_storage` | chip feature: partition lookup plus [`EspConfigStorage`] on `esp-storage` |
+//! | `esp::config_storage` | chip feature: partition lookup plus [`EspConfigStorage`] on `esp::EspFlash` |
 //! | `esp::partition_region`, `esp::log_partition_region` | chip feature: the `rohi-cfg` and `rohi-log` lookups from the `FLASH` peripheral (borrowed), as a [`FlashRegion`] |
 //! | [`SharedFlash`] | one flash driver behind a lock, shared by the owners of the partitions |
 //! | `esp::PartitionError` | chip feature: `PartitionTable`, `NotFound`, `TooSmall`, `Region` |
@@ -250,10 +250,9 @@
 //!   resizing the partition, or changing the erase size, changes what the
 //!   store sees; the on-flash format itself is owned by [`rohi_config`].
 //! - **Flash operations block.** Erase and programming are synchronous
-//!   blocking calls into the `esp-storage` driver. By default `esp-storage`
-//!   runs its flash routines under a critical section (its default
-//!   `critical-section` feature), so an update is not a good fit for
-//!   timing-critical paths. Moving the configuration task to another
+//!   blocking calls into the `esp-hal` flash driver, which runs the ROM
+//!   flash routines in a critical section with the caches suspended, so an
+//!   update is not a good fit for timing-critical paths. Moving the configuration task to another
 //!   executor does not avoid this; the duration is not measured by this
 //!   project.
 //! - **Not supported.** Encrypted flash (no multiple word programming) and

@@ -91,7 +91,7 @@ fn debug_erase(offset: usize, len: usize) {
 /// [`ConfigStorage`] over a [`FlashRegion`] of an `embedded-storage` NOR flash.
 ///
 /// The flash must be a [`MultiwriteNorFlash`]: the marker of flash that can
-/// program a word more than once (`esp-storage`'s `FlashStorage` implements it;
+/// program a word more than once (`EspFlash` implements it;
 /// encrypted flash would not qualify), which the store needs to clear a
 /// programmed commit word before erasing its slot.
 ///
@@ -106,7 +106,7 @@ fn debug_erase(offset: usize, len: usize) {
 ///   `WriteFailed` and `EraseFailed`.
 ///
 /// With a chip feature (`esp32c3` or `esp32c6`), `esp::config_storage` builds
-/// it on the `esp-storage` driver and the `rohi-cfg` partition. It knows
+/// it on the `esp-hal` flash driver and the `rohi-cfg` partition. It knows
 /// nothing about CBOR, sections or any feature's configuration.
 ///
 /// # Ownership

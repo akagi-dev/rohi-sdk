@@ -35,7 +35,7 @@ impl NorFlashError for MockError {
     }
 }
 
-/// NOR flash with 4-byte word reads, like `esp-storage` without `bytewise-read`.
+/// NOR flash with 4-byte word reads, like `EspFlash`.
 struct MockFlash {
     data: [u8; FLASH_SIZE],
 }

@@ -19,7 +19,7 @@
 //! The one SPI flash of the device and the partitions that live on it.
 //!
 //! ```text
-//! FLASH peripheral ─► FlashStorage ─► SharedFlash ─┬─► rohi-cfg  config owner task
+//! FLASH peripheral ─► EspFlash ─► SharedFlash ─┬─► rohi-cfg  config owner task
 //!                                                  └─► rohi-log  logging task
 //! ```
 //!
@@ -31,7 +31,7 @@
 use esp_hal::peripherals::FLASH;
 use log::{error, info};
 use rohi_sdk::esp::config::esp::{
-    PartitionError, esp_storage::FlashStorage, log_partition_region, partition_region,
+    EspFlash, PartitionError, log_partition_region, partition_region,
 };
 use rohi_sdk::esp::config::{FlashCell, FlashRegion, SharedFlash};
 use static_cell::StaticCell;
@@ -39,10 +39,10 @@ use static_cell::StaticCell;
 use crate::tasks::RawMutex;
 
 /// The flash driver behind its lock.
-static SHARED: StaticCell<FlashCell<RawMutex, FlashStorage<'static>>> = StaticCell::new();
+static SHARED: StaticCell<FlashCell<RawMutex, EspFlash<'static>>> = StaticCell::new();
 
 /// A handle to the device flash.
-pub type Flash = SharedFlash<RawMutex, FlashStorage<'static>>;
+pub type Flash = SharedFlash<RawMutex, EspFlash<'static>>;
 
 /// Where the partitions are: each lookup can fail independently, and a missing
 /// partition only takes its owner out of service.
@@ -54,8 +54,8 @@ pub struct Partitions {
 }
 
 /// Takes the flash peripheral, finds the partitions and shares the driver.
-/// Call once at boot.
-pub fn init(mut peripheral: FLASH<'static>) -> (Flash, Partitions) {
+/// Call once at boot. `None` if the flash chip is not recognized: no partition can be located.
+pub fn init(mut peripheral: FLASH<'static>) -> Option<(Flash, Partitions)> {
     let partitions = Partitions {
         config: partition_region(&mut peripheral),
         log: log_partition_region(&mut peripheral),
@@ -64,6 +64,9 @@ pub fn init(mut peripheral: FLASH<'static>) -> (Flash, Partitions) {
         Ok(region) => info!("Log partition @ {:#x}+{:#x}", region.offset, region.length),
         Err(error) => error!("Log partition unavailable: {:?}", error),
     }
-    let cell = SHARED.init(Flash::cell(FlashStorage::new(peripheral)));
-    (Flash::new(cell), partitions)
+    let driver = EspFlash::from_peripheral(peripheral)
+        .inspect_err(|error| error!(target: "flash", "Chip not recognized (err={error:?})"))
+        .ok()?;
+    let cell = SHARED.init(Flash::cell(driver));
+    Some((Flash::new(cell), partitions))
 }

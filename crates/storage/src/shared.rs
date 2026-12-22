@@ -34,7 +34,7 @@ pub type FlashCell<M, F> = Mutex<M, RefCell<F>>;
 /// peripheral. The configuration store and the log live in different
 /// partitions of it, so each gets its own `SharedFlash` and its own region:
 /// every operation takes the lock for its duration only, and flash operations
-/// are blocking anyway (`esp-storage` runs them in a critical section), so no
+/// are blocking anyway (the `esp-hal` flash driver runs them in a critical section), so no
 /// owner can observe another half way through an operation.
 ///
 /// A handle is `Copy`; it adds no state of its own and cannot name a region,

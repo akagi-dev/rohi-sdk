@@ -40,7 +40,7 @@
 //!           ├──────────────────────┼──────────────────────────┼──────────────────────────────┤
 //!  platform │ rohi-hal-esp         │ rohi-config-esp          │ rohi-net-esp                 │
 //!  crates   │   board pins, I²C,   │   flash region,          │   EspWireless, EspWifi,      │
-//!  (ESP)    │   UART, I²S, clock   │   esp-storage            │   EspIp, EspBle              │
+//!  (ESP)    │   UART, I²S, clock   │   esp-hal flash          │   EspIp, EspBle              │
 //!           └──────────────────────┴──────────────────────────┴──────────────────────────────┘
 //!                                    │ platform crates are built on
 //!                  Embassy  ─  esp-rtos  ─  esp-hal / esp-radio / embassy-net / TrouBLE

@@ -22,8 +22,8 @@
 //! partition labelled [`PARTITION_LABEL`]
 //! (`rohi-cfg`; only the label and the data type identify it, the sub-type is
 //! not parsed), requires at least two erase sectors and builds an
-//! [`EspConfigStorage`] on the `esp-storage` driver. The errors are the typed
-//! [`PartitionError`]. `esp-storage`'s `FlashStorage` implements
+//! [`EspConfigStorage`] on [`EspFlash`], a NOR flash over the `esp-hal` flash
+//! driver. The errors are the typed [`PartitionError`]. [`EspFlash`] implements
 //! [`MultiwriteNorFlash`](embedded_storage::nor_flash::MultiwriteNorFlash),
 //! which the store needs to program a commit word more than once; encrypted
 //! flash would not qualify. The storage knows nothing about CBOR, sections or
@@ -37,12 +37,13 @@ use esp_bootloader_esp_idf::partitions::{
 };
 use esp_hal::flash::{Config, Flash};
 use esp_hal::peripherals::FLASH;
-use esp_storage::FlashStorage;
 
 use crate::layout::{LOG_PARTITION_LABEL, PARTITION_LABEL, SECTOR_SIZE};
 use crate::{EspConfigStorage, EspStorageError, FlashRegion};
 
-pub use esp_storage;
+mod flash;
+
+pub use flash::{EspFlash, EspFlashError};
 
 const DATA_PARTITION_TYPE: u8 = 1;
 
@@ -168,9 +169,13 @@ pub fn partition_region(flash: &mut FLASH<'_>) -> Result<FlashRegion, PartitionE
 /// erase-sector aligned).
 pub fn config_storage(
     mut flash: FLASH<'static>,
-) -> Result<EspConfigStorage<FlashStorage<'static>>, PartitionError> {
+) -> Result<EspConfigStorage<EspFlash<'static>>, PartitionError> {
     let region = partition_region(&mut flash)?;
-    EspConfigStorage::new(FlashStorage::new(flash), region).map_err(|error| {
+    let driver = EspFlash::from_peripheral(flash).map_err(|error| {
+        warn_table(&error);
+        PartitionError::PartitionTable
+    })?;
+    EspConfigStorage::new(driver, region).map_err(|error| {
         warn_partition(PARTITION_LABEL, PartitionError::Region(error));
         PartitionError::Region(error)
     })

@@ -82,7 +82,11 @@ async fn main(spawner: Spawner) -> ! {
     // uses the handle. A missing partition (old partition table) or corrupted
     // configuration must not stop the sensors. It publishes every section to
     // its consumer before they start.
-    let (flash, partitions) = flash::init(runtime.flash);
+    let Some((flash, partitions)) = flash::init(runtime.flash) else {
+        // Without a recognized chip nothing is stored or logged, and the partition table is unreadable.
+        error!(target: "flash", "Device halted, flash unusable");
+        core::future::pending().await
+    };
     // The log partition is the log task's alone; boot messages wait in its queue
     // until it runs.
     logging::start(spawner, flash, partitions.log);

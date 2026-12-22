@@ -67,7 +67,7 @@
 //! publication, so a caller that is cancelled while waiting for the response
 //! cannot leave a stored configuration unknown to the runtime.
 //!
-//! Flash erase and programming are synchronous. On the ESP, `esp-storage` runs
+//! Flash erase and programming are synchronous. On the ESP, the `esp-hal` flash driver runs
 //! them in a critical section with the flash cache disabled, so an update stalls
 //! the whole CPU (each 4 KiB sector erase takes tens of milliseconds), not only
 //! this task. Another executor or priority would not help; configuration

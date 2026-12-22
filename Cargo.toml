@@ -109,7 +109,6 @@ embassy-net = { version = "0.9.1", features = [
 
 # Storage
 embedded-storage = "0.3.1"
-esp-storage = "0.11.0"
 
 # Serialization
 minicbor = { version = "2.3.1", default-features = false, features = [
