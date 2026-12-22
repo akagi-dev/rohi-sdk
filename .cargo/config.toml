@@ -20,14 +20,14 @@ runner = "espflash flash --monitor --partition-table firmwares/altruist-urban/pa
 rustflags = ["-C", "force-frame-pointers"]
 
 [alias]
-check-esp32c3 = "check -p altruist-urban --no-default-features --features esp32c3 --target riscv32imc-unknown-none-elf"
-check-esp32c6 = "check -p altruist-urban --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf"
+check-urban-c3 = "check -p altruist-urban --no-default-features --features esp32c3 --target riscv32imc-unknown-none-elf"
+check-urban = "check -p altruist-urban --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf"
 
-build-esp32c3 = "build --profile firmware -p altruist-urban --no-default-features --features esp32c3 --target riscv32imc-unknown-none-elf"
-build-esp32c6 = "build --profile firmware -p altruist-urban --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf"
+build-urban-c3 = "build --profile firmware -p altruist-urban --no-default-features --features esp32c3 --target riscv32imc-unknown-none-elf"
+build-urban = "build --profile firmware -p altruist-urban --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf"
 
-flash-esp32c3 = "run --profile firmware -p altruist-urban --bin altruist-urban-firmware --features esp32c3 --target riscv32imc-unknown-none-elf"
-flash-esp32c6 = "run --profile firmware -p altruist-urban --bin altruist-urban-firmware --features esp32c6 --target riscv32imac-unknown-none-elf"
+flash-urban-c3 = "run --profile firmware -p altruist-urban --bin altruist-urban-firmware --features esp32c3 --target riscv32imc-unknown-none-elf"
+flash-urban = "run --profile firmware -p altruist-urban --bin altruist-urban-firmware --features esp32c6 --target riscv32imac-unknown-none-elf"
 
 # Headless Altruist Insight Wall (ESP32-C6): the default features of the package select
 # `insight-wall` and `esp32c6`. Override the Urban target runner so flashing always selects
