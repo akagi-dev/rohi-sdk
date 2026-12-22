@@ -150,7 +150,7 @@
 //! # Testing cancellation
 //!
 //! Host tests cover the meaningful hazards (see
-//! [Host testing](https://rohi.akagi.dev/validation/host-testing.html#cancellation-tests)):
+//! [Host testing](https://rohi.akagi.dev/docs/validation/host-testing.html#cancellation-tests)):
 //! drop a Wi-Fi scan while waiting, drop a measurement snapshot, cancel a TCP
 //! connect/read/write/DNS query, cancel a control request, cancel before and
 //! after a state publication, drop a sensor step during its warm-up wait. After

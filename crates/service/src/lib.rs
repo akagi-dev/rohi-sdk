@@ -41,7 +41,7 @@
 //! Config, status and actions are separate on purpose: a service can exist
 //! without a config section, a section can exist without a service, and an
 //! action is never smuggled into status. The user-facing view of status is
-//! described in [Status & diagnostics](https://rohi.akagi.dev/use/desktop/status.html).
+//! described in [Status & diagnostics](https://rohi.akagi.dev/docs/use/desktop/status.html).
 //!
 //! # Quick Example
 //!

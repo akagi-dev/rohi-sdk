@@ -32,7 +32,7 @@
 //! The crate is for development and tests, `std` only, and has no application
 //! logic. Products depend on `rohi-sdk` and reach it as `rohi_sdk::sim` (features `sim`
 //! and, for the simulated sensors, `sim-sensors`); the Altruist Urban does so from
-//! `firmwares/altruist-urban`, see [Run Altruist Urban on std](https://rohi.akagi.dev/guides/altruist-urban-std.html).
+//! `firmwares/altruist-urban`, see [Run Altruist Urban on std](https://rohi.akagi.dev/docs/guides/altruist-urban-std.html).
 //!
 //! ```text
 //! simulated sensors --SensorDriver--> Runner --> store task --> MeasurementStore

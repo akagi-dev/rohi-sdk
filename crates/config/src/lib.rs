@@ -151,7 +151,7 @@
 //!   documented in this crate and in the
 //!   [`rohi-sdk` versioning rules](https://docs.rs/rohi-sdk/latest/rohi_sdk/versioning/index.html);
 //!   the recipe is the
-//!   [add a ConfigSection guide](https://rohi.akagi.dev/guides/add-config-section.html).
+//!   [add a ConfigSection guide](https://rohi.akagi.dev/docs/guides/add-config-section.html).
 //!   Decoding is strict: trailing bytes are an error
 //!   ([`SectionError::TrailingBytes`]), and a stored version other than
 //!   `VERSION` is rejected unless the section implements a migration.

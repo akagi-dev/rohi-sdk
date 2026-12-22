@@ -45,6 +45,51 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  console:
+    name: Web Console
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/console
+    steps:
+      - name: Checkout the source code
+        uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  # The unified Pages site as the deployment workflow assembles it, minus the nightly firmware images
+  site:
+    name: Pages site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the source code
+        uses: actions/checkout@v5
+      - name: Setup mdBook
+        uses: peaceiris/actions-mdbook@v2
+        with:
+          mdbook-version: '0.5.4'
+      - run: mdbook build docs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/flasher/package-lock.json
+            web/console/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web/flasher
+      - run: npm ci && npm run build
+        working-directory: web/console
+      - run: scripts/assemble-site.sh site
+      - run: node scripts/check-site.mjs site
+
   checks:
     name: Checks
     runs-on: ubuntu-latest

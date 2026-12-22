@@ -49,7 +49,7 @@
 //! would build on. The example runs against the host fake backend
 //! (`rohi_net::testing::FakeIp`, feature `testing`); on the device the same
 //! function runs against the firmware's handle, see
-//! <https://rohi.akagi.dev/guides/use-network.html>.
+//! <https://rohi.akagi.dev/docs/guides/use-network.html>.
 //!
 //! ```
 //! use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -162,7 +162,7 @@
 //! slot exhaustion, held operations for cancellation tests and the peer side of
 //! every connection and UDP socket (`udp_peer_send`, `udp_peer_received`).
 //! Host testing is described at
-//! <https://rohi.akagi.dev/validation/host-testing.html>.
+//! <https://rohi.akagi.dev/docs/validation/host-testing.html>.
 
 mod backend;
 mod error;

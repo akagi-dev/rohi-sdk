@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Configure a ROHI device, read its status and run its actions from the browser." />
+    <link rel="icon" href="data:," />
+    <title>ROHI Console</title>
+  </head>
+  <body>
+    <header class="titlebar">
+      <span>ROHI CONSOLE</span>
+      <nav aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/flasher/">Flasher</a>
+        <a href="/docs/use/console.html">About</a>
+        <a href="/docs/">Docs</a>
+      </nav>
+    </header>
+
+    <main class="wrap">
+      <h1>Control a ROHI device</h1>
+      <p class="lead">Connect to a device over WebSocket to configure it, read its status and run its actions.</p>
+
+      <div class="warning" role="note">
+        <strong>EXPERIMENTAL: plain WebSocket only.</strong>
+        The secure link (pre-shared key) is not available in the Console yet, so it works only with devices whose WebSocket
+        access mode is <code>open</code> (read and write) or <code>protected</code> (read). The traffic is not encrypted.
+        An HTTPS page cannot reach <code>ws://</code> devices on other machines; see
+        <a href="/docs/build/control-protocol.html#browser-access">Browser access</a>.
+      </div>
+
+      <section class="panel" aria-label="Connection">
+        <form id="connect" class="row" autocomplete="off">
+          <label>Device address
+            <input id="url" type="text" inputmode="url" spellcheck="false" value="ws://127.0.0.1:9300/" />
+          </label>
+          <span class="actions">
+            <button id="connect-btn" class="btn" type="submit">[ Connect ]</button>
+            <button id="disconnect-btn" class="btn" type="button" hidden>[ Disconnect ]</button>
+          </span>
+        </form>
+        <p id="status" role="status" aria-live="polite"></p>
+        <noscript><p class="error">The Console needs JavaScript.</p></noscript>
+      </section>
+
+      <section id="device" class="panel" aria-label="Device" hidden>
+        <p id="info" class="build"></p>
+        <div class="tabs" role="tablist" aria-label="Device sections">
+          <button id="tab-config" role="tab" class="tab" aria-selected="true" aria-controls="view-config" type="button">Config</button>
+          <button id="tab-status" role="tab" class="tab" aria-selected="false" aria-controls="view-status" type="button" tabindex="-1">Status</button>
+          <button id="tab-actions" role="tab" class="tab" aria-selected="false" aria-controls="view-actions" type="button" tabindex="-1">Actions</button>
+        </div>
+        <div id="view-config" role="tabpanel" aria-labelledby="tab-config"></div>
+        <div id="view-status" role="tabpanel" aria-labelledby="tab-status" hidden></div>
+        <div id="view-actions" role="tabpanel" aria-labelledby="tab-actions" hidden></div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -63,8 +63,8 @@
 //! runs the composed application on the host,
 //! so cancellation, restart and failure flows of the whole stack are tested
 //! without hardware. See
-//! [Host testing](https://rohi.akagi.dev/validation/host-testing.html) and
-//! [Hardware testing](https://rohi.akagi.dev/validation/hardware-testing.html).
+//! [Host testing](https://rohi.akagi.dev/docs/validation/host-testing.html) and
+//! [Hardware testing](https://rohi.akagi.dev/docs/validation/hardware-testing.html).
 //!
 //! # Porting to another platform
 //!

@@ -230,7 +230,7 @@
 //! * **Validation level**: host-tested only (`cargo test -p rohi-location`).
 //!   There is no GNSS hardware support and nothing in this crate is
 //!   hardware-specific; see the [support
-//!   matrix](https://rohi.akagi.dev/support/matrix.html).
+//!   matrix](https://rohi.akagi.dev/docs/support/matrix.html).
 //!
 //! [`RawMutex`]: embassy_sync::blocking_mutex::raw::RawMutex
 

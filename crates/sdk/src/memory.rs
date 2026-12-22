@@ -92,4 +92,4 @@
 //! # Measured sizes
 //!
 //! Flash and RAM measurements are recorded in the
-//! [resource budget](https://rohi.akagi.dev/validation/resource-budget.html).
+//! [resource budget](https://rohi.akagi.dev/docs/validation/resource-budget.html).

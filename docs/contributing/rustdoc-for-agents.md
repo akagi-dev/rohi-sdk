@@ -92,7 +92,7 @@ Adapt the emphasis, not the skeleton:
 //! - **Targets:** host-tested; hardware verification: not verified ([support matrix]).
 //!
 //! [Resource limits]: https://docs.rs/rohi-sdk/latest/rohi_sdk/memory/index.html
-//! [support matrix]: https://rohi.akagi.dev/support/overview.html
+//! [support matrix]: https://rohi.akagi.dev/docs/support/overview.html
 ```
 
 ## Item-level `///` documentation
@@ -220,7 +220,7 @@ Always document, where relevant:
   docs-only `rohi-sdk`).
 - Items that exist only with a chip feature must not be intra-doc linked from pages that are also built without it
   (host `cargo doc` would fail with `-D warnings`). Use code font: `` `EspWifi` ``.
-- Links to the book use `https://rohi.akagi.dev/...`; links to sources use repository paths in code font.
+- Links to the book use `https://rohi.akagi.dev/docs/...`; links to sources use repository paths in code font.
 - Tables for vocabularies, limits and error maps; `text` diagrams for structure and data flow.
 - Name the project "Robonomics Open Hardware Interface (ROHI)".
 

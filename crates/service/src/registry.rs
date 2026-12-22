@@ -170,7 +170,7 @@
 //! The firmware (`altruist-urban/src/control.rs`) builds the tuples over its
 //! runtime handles and gives them to the dispatcher. The steps to add a
 //! service are in the
-//! [Add a service](https://rohi.akagi.dev/guides/add-service.html) guide.
+//! [Add a service](https://rohi.akagi.dev/docs/guides/add-service.html) guide.
 //!
 //! # Limits
 //!

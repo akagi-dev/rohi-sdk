@@ -72,7 +72,7 @@
 //!
 //! Manual resynchronization is not offered: periodic automatic
 //! synchronization is authoritative. See the
-//! [desktop application](https://rohi.akagi.dev/use/desktop/status.html) for
+//! [desktop application](https://rohi.akagi.dev/docs/use/desktop/status.html) for
 //! `rohi status`.
 //!
 //! # Resources

@@ -195,10 +195,10 @@
 //! server: valid and malformed answers, kiss-o'-death, timeouts, DNS failure,
 //! unreachable server, era rollover, implausible time, network loss and
 //! recovery. See [Host
-//! testing](https://rohi.akagi.dev/validation/host-testing.html). The firmware
+//! testing](https://rohi.akagi.dev/docs/validation/host-testing.html). The firmware
 //! builds for ESP32 targets in CI, but NTP synchronization over Wi-Fi is **not
 //! verified on hardware**; see the [support
-//! matrix](https://rohi.akagi.dev/support/matrix.html).
+//! matrix](https://rohi.akagi.dev/docs/support/matrix.html).
 //!
 //! [`NetworkHandle`]: rohi_net::NetworkHandle
 //! [`SyncFailure`]: rohi_time::SyncFailure

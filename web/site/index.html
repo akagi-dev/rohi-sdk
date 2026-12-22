@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="ROHI, the Robonomics Open Hardware Interface: install firmware, configure devices and read the documentation." />
+    <meta name="theme-color" content="#0b0b12" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/assets/site.css" />
+    <title>ROHI: Robonomics Open Hardware Interface</title>
+  </head>
+  <body>
+    <a class="skip" href="#start">Skip to the destinations</a>
+    <header class="titlebar">
+      <span>ROHI</span>
+      <nav aria-label="Main">
+        <a href="/flasher/">Flasher</a>
+        <a href="/console/">Console</a>
+        <a href="/docs/">Documentation</a>
+        <a href="https://github.com/akagi-dev/rohi-sdk">GitHub</a>
+      </nav>
+    </header>
+
+    <main class="wrap">
+      <img class="logo" src="/assets/logo.png" alt="ROHI" />
+      <h1>One app. Any firmware.</h1>
+      <p class="lead">
+        ROHI is an open ecosystem for IoT firmware built around a common control protocol. Install firmware on a device,
+        configure it from the browser, or learn how to build your own.
+      </p>
+
+      <ul id="start" class="cards">
+        <li>
+          <a class="card" href="/flasher/">
+            <span class="badge warn">Development builds</span>
+            <h2>Flasher</h2>
+            <p>Install, reinstall or recover firmware on ESP32-C3 and ESP32-C6 over USB. Needs desktop Chrome or Edge; works without any firmware on the device.</p>
+            <span class="go">Open the Flasher</span>
+          </a>
+        </li>
+        <li>
+          <a class="card" href="/console/">
+            <span class="badge warn">Experimental</span>
+            <h2>Console</h2>
+            <p>Configure a device, read its status and run its actions from the browser. Plain WebSocket only; the secure link is not available yet.</p>
+            <span class="go">Open the Console</span>
+          </a>
+        </li>
+        <li>
+          <a class="card" href="/docs/">
+            <span class="badge ok">Available</span>
+            <h2>Documentation</h2>
+            <p>The ROHI SDK book: using a device, building firmware, the control protocol, and what is verified on hardware.</p>
+            <span class="go">Read the documentation</span>
+          </a>
+        </li>
+      </ul>
+
+      <p class="note">
+        Everything here is static and needs no account. Firmware images are unsigned development builds until signed releases exist
+        (<a href="https://github.com/akagi-dev/rohi-sdk/issues/29">#29</a>).
+      </p>
+    </main>
+
+    <footer class="foot">
+      <a href="https://github.com/akagi-dev/rohi-sdk">akagi-dev/rohi-sdk</a>
+      <span>@BUILD@</span>
+    </footer>
+  </body>
+</html>

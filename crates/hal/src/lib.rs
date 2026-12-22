@@ -60,7 +60,7 @@
 //! | Sensors on a new board or chip | A board module of [`rohi-hal-esp`](../rohi_hal_esp/index.html) hands out the I²C, UART and I²S peripherals; the drivers here are reused unchanged |
 //! | Showing sensor values to a user | `rohi_sensors::SensorsService` (feature `service` of `rohi-sensors`) |
 //! | Sending measurements to a backend | A consumer takes a `MeasurementsSnapshot` from `rohi-sensors` and encodes it itself |
-//! | A new sensor | Implement [`runtime::SensorDriver`], see <https://rohi.akagi.dev/guides/add-sensor.html> |
+//! | A new sensor | Implement [`runtime::SensorDriver`], see <https://rohi.akagi.dev/docs/guides/add-sensor.html> |
 //!
 //! # API navigation
 //!
@@ -99,11 +99,11 @@
 //!   are starting points not yet confirmed on a device.
 //!
 //! Further reading: the support matrix
-//! (<https://rohi.akagi.dev/support/overview.html>), host testing
-//! (<https://rohi.akagi.dev/validation/host-testing.html>), hardware testing
-//! status (<https://rohi.akagi.dev/validation/hardware-testing.html>) and the
+//! (<https://rohi.akagi.dev/docs/support/overview.html>), host testing
+//! (<https://rohi.akagi.dev/docs/validation/host-testing.html>), hardware testing
+//! status (<https://rohi.akagi.dev/docs/validation/hardware-testing.html>) and the
 //! resource budget
-//! (<https://rohi.akagi.dev/validation/resource-budget.html#sensor-runtime-rohi-sensors-rohi-hal>).
+//! (<https://rohi.akagi.dev/docs/validation/resource-budget.html#sensor-runtime-rohi-sensors-rohi-hal>).
 
 #[cfg(test)]
 extern crate std;

@@ -33,6 +33,8 @@ rohi action        # the operations the device offers
 | Run device operations | [Actions](desktop/actions.md) |
 | Script all of the above | [Automation](desktop/automation.md) |
 
+The experimental [Console](console.md) offers the same Config, Status and Actions views in the browser, over plain WebSocket only.
+
 A shared [mobile application](mobile.md) is planned but not implemented.
 
 ## Limits to know about

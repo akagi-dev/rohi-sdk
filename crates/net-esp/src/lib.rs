@@ -201,7 +201,7 @@
 //! coexistence and 24 h stability are not measured; the only recorded data
 //! point is one wireless heap measurement with Wi-Fi and BLE running (chip not
 //! recorded), which led to the 128 KiB heap of the firmware. See
-//! <https://rohi.akagi.dev/validation/hardware-testing.html> and
+//! <https://rohi.akagi.dev/docs/validation/hardware-testing.html> and
 //! <https://docs.rs/rohi-net-esp>.
 
 #[cfg(all(feature = "esp32c3", feature = "esp32c6"))]

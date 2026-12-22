@@ -157,9 +157,9 @@
 //!   hardware**; both chips are covered by CI target builds and clippy, and the
 //!   drivers by host tests in `rohi-hal`. See
 //!   <https://docs.rs/rohi-hal-esp>,
-//!   <https://rohi.akagi.dev/support/overview.html> and the hardware status in
-//!   <https://rohi.akagi.dev/validation/hardware-testing.html>. Adding a board:
-//!   <https://rohi.akagi.dev/guides/add-board.html>.
+//!   <https://rohi.akagi.dev/docs/support/overview.html> and the hardware status in
+//!   <https://rohi.akagi.dev/docs/validation/hardware-testing.html>. Adding a board:
+//!   <https://rohi.akagi.dev/docs/guides/add-board.html>.
 
 #[cfg(all(feature = "esp32c3", feature = "esp32c6"))]
 compile_error!(

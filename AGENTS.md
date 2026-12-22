@@ -18,6 +18,7 @@ cargo fmt --all -- --check
 cargo check-esp32c3 && cargo check-esp32c6   # firmware, one chip per invocation
 cargo check-esp32c3 --features meshtastic-uart   # the opt-in Meshtastic UART backend (also esp32c6); it cannot be built with `std`
 mdbook build docs && mdbook test docs        # the book
+(cd web/console && npm ci && npm test && npm run build)   # the Console; also web/flasher; then `scripts/assemble-site.sh site && node scripts/check-site.mjs site` builds and checks the unified Pages site (/, /flasher/, /console/, /docs/)
 scripts/memcheck.sh images esp32c3 out && scripts/memcheck.sh analyze esp32c3 out   # task pools, main stack, frames; CI: job Memcheck
 scripts/measure.sh esp32c3 [lz4]   # image and static RAM sizes of a variant (flash, .text, .rodata, .data, .bss); see docs/validation/compact-firmware-report.md
 cargo run -p altruist-urban --bin altruist-urban --features std,std-ws,sensor-simulator   # Altruist Urban on std, see docs/guides/altruist-urban-std.md

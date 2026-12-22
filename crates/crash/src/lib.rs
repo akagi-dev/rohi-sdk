@@ -124,7 +124,7 @@
 //!   the boot code that acknowledges runs before a second panic can happen or
 //!   is replaced by it (then [`Slot::acknowledge`] refuses).
 //! - **Targets:** host-tested, including resets cut at every word of a write;
-//!   hardware verification: not verified ([support matrix](https://rohi.akagi.dev/support/overview.html)).
+//!   hardware verification: not verified ([support matrix](https://rohi.akagi.dev/docs/support/overview.html)).
 
 mod crc;
 mod record;

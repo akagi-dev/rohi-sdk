@@ -10,6 +10,7 @@
 
 - [Getting started](use/getting-started.md)
 - [Install firmware from the browser](use/flasher.md)
+- [Console in the browser](use/console.md)
 - [Desktop application](use/desktop/index.md)
   - [Discovery & connection](use/desktop/discovery.md)
   - [Configuration](use/desktop/configuration.md)
