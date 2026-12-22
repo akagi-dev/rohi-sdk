@@ -50,7 +50,7 @@ fn main() -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let (hardware, runtime) = Hardware::split(peripherals);
     esp_alloc::heap_allocator!(size: 16 * 1024);
-    esp_rtos::start(TimerGroup::new(runtime.timg0).timer0, runtime.sw_interrupt);
+    esp_rtos::start(TimerGroup::new(runtime.timg0).timer0);
 
     let board = match AltruistInsight::new(hardware) {
         Ok(board) => board,

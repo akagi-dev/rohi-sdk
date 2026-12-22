@@ -134,9 +134,9 @@ impl NorFlash for Emu {
             }
             *cell = *byte;
         }
-        for word in at / 4..(at + bytes.len()) / 4 {
-            self.programs[word] += 1;
-            if self.programs[word] > 2 {
+        for count in &mut self.programs[at / 4..(at + bytes.len()) / 4] {
+            *count += 1;
+            if *count > 2 {
                 return Err(Fault::TooManyPrograms);
             }
         }

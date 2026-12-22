@@ -78,7 +78,7 @@
 //! // board.sds011_uart    -> SDS011 driver
 //! // board.microphone     -> noise driver (AudioSource)
 //! // radio_uart           -> Meshtastic task, independent of sensor setup
-//! // runtime.{timg0, sw_interrupt, wifi, bt, flash} -> esp-rtos, radios, config store
+//! // runtime.{timg0, wifi, bt, flash} -> esp-rtos, radios, config store
 //! ```
 //! The optional `meshtastic-uart` feature configures UART0 through
 //! `Hardware::take_meshtastic_uart`; take it before `AltruistUrban::new` so a

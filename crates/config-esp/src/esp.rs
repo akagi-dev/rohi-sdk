@@ -35,6 +35,8 @@
 use esp_bootloader_esp_idf::partitions::{
     PARTITION_TABLE_MAX_LEN, PartitionTable, read_partition_table,
 };
+use esp_hal::flash::{Config, Flash};
+use esp_hal::peripherals::FLASH;
 use esp_storage::FlashStorage;
 
 use crate::layout::{LOG_PARTITION_LABEL, PARTITION_LABEL, SECTOR_SIZE};
@@ -108,6 +110,20 @@ fn find_labelled(
     Ok(region)
 }
 
+fn read_table<'a>(
+    flash: &mut FLASH<'_>,
+    buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
+) -> Result<PartitionTable<'a>, PartitionError> {
+    let mut driver = Flash::new(flash.reborrow(), Config::default()).map_err(|error| {
+        warn_table(&error);
+        PartitionError::PartitionTable
+    })?;
+    read_partition_table(&mut driver, buffer).map_err(|error| {
+        warn_table(&error);
+        PartitionError::PartitionTable
+    })
+}
+
 /// Resolves the persistent log region (`rohi-log`) from the on-flash partition
 /// table.
 ///
@@ -118,12 +134,9 @@ fn find_labelled(
 /// `rohi-log`, [`PartitionError::TooSmall`] if it is smaller than four erase
 /// sectors (two ring sectors for two one-sector segments and the two sectors of
 /// the format header).
-pub fn log_partition_region(flash: &mut FlashStorage<'_>) -> Result<FlashRegion, PartitionError> {
+pub fn log_partition_region(flash: &mut FLASH<'_>) -> Result<FlashRegion, PartitionError> {
     let mut buffer = [0u8; PARTITION_TABLE_MAX_LEN];
-    let table = read_partition_table(flash, &mut buffer).map_err(|error| {
-        warn_table(&error);
-        PartitionError::PartitionTable
-    })?;
+    let table = read_table(flash, &mut buffer)?;
     find_labelled(&table, LOG_PARTITION_LABEL, 4)
 }
 
@@ -135,18 +148,15 @@ pub fn log_partition_region(flash: &mut FlashStorage<'_>) -> Result<FlashRegion,
 /// [`PartitionError::NotFound`] if there is no data partition labelled
 /// `rohi-cfg`, [`PartitionError::TooSmall`] if it is smaller than two erase
 /// sectors.
-pub fn partition_region(flash: &mut FlashStorage<'_>) -> Result<FlashRegion, PartitionError> {
+pub fn partition_region(flash: &mut FLASH<'_>) -> Result<FlashRegion, PartitionError> {
     let mut buffer = [0u8; PARTITION_TABLE_MAX_LEN];
-    let table = read_partition_table(flash, &mut buffer).map_err(|error| {
-        warn_table(&error);
-        PartitionError::PartitionTable
-    })?;
+    let table = read_table(flash, &mut buffer)?;
     find_region(&table)
 }
 
 /// Builds the configuration storage on the `rohi-cfg` partition.
 ///
-/// Takes the flash driver by value: the returned storage owns it. Pass it to
+/// Takes the flash peripheral by value: the returned storage owns the driver built on it. Pass it to
 /// [`rohi_config::ConfigStore::open`] (see
 /// `firmwares/altruist-urban/src/esp/config.rs` and `examples/src/bin/config.rs`
 /// for complete use).
@@ -157,10 +167,10 @@ pub fn partition_region(flash: &mut FlashStorage<'_>) -> Result<FlashRegion, Par
 /// partition is not a valid [`FlashRegion`] for the flash (for example not
 /// erase-sector aligned).
 pub fn config_storage(
-    mut flash: FlashStorage<'static>,
+    mut flash: FLASH<'static>,
 ) -> Result<EspConfigStorage<FlashStorage<'static>>, PartitionError> {
     let region = partition_region(&mut flash)?;
-    EspConfigStorage::new(flash, region).map_err(|error| {
+    EspConfigStorage::new(FlashStorage::new(flash), region).map_err(|error| {
         warn_partition(PARTITION_LABEL, PartitionError::Region(error));
         PartitionError::Region(error)
     })

@@ -68,47 +68,58 @@ macro_rules! unit {
 
 unit!(
     /// Temperature in degrees Celsius.
-    Celsius(f32), "°C"
+    Celsius(f32),
+    "°C"
 );
 unit!(
     /// Relative humidity in percent.
-    RelativeHumidity(f32), "%"
+    RelativeHumidity(f32),
+    "%"
 );
 unit!(
     /// Pressure in Pascals.
-    Pascal(f32), "Pa"
+    Pascal(f32),
+    "Pa"
 );
 unit!(
     /// Electrical resistance in ohms.
-    Ohms(f32), "Ω"
+    Ohms(f32),
+    "Ω"
 );
 unit!(
     /// Gas concentration in parts per million.
-    Ppm(f32), "ppm"
+    Ppm(f32),
+    "ppm"
 );
 unit!(
     /// Gas concentration in parts per billion.
-    Ppb(f32), "ppb"
+    Ppb(f32),
+    "ppb"
 );
 unit!(
     /// Sound level in decibels.
-    Decibels(f32), "dB"
+    Decibels(f32),
+    "dB"
 );
 unit!(
     /// Particulate matter mass concentration in micrograms per cubic meter.
-    MicrogramsPerCubicMeter(f32), "µg/m³"
+    MicrogramsPerCubicMeter(f32),
+    "µg/m³"
 );
 unit!(
     /// Air quality index value.
-    Aqi(u16), "AQI"
+    Aqi(u16),
+    "AQI"
 );
 unit!(
     /// Ionizing radiation dose rate in microsieverts per hour.
-    RadiationLevel(f32), "µSv/h"
+    RadiationLevel(f32),
+    "µSv/h"
 );
 unit!(
     /// Number of detected radiation pulses.
-    PulseCount(u32), "pulses"
+    PulseCount(u32),
+    "pulses"
 );
 
 #[cfg(test)]

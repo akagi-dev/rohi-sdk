@@ -1,5 +1,5 @@
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 authors = ["Akagi Engineering <admin@akagi.dev>"]
 license = "Apache-2.0"
@@ -58,35 +58,35 @@ rohi-crash-esp = { path = "crates/crash-esp" }
 
 # ESP. Versions are pinned here; the chip (esp32c3 / esp32c6) is selected by
 # the firmware features, never globally.
-esp-hal = { version = "1.2.2", features = ["unstable"] }
+esp-hal = { version = "1.3.0", features = ["unstable"] }
 # The console is chosen by the consumers and must be exactly one: the firmware and the examples use
 # `jtag-serial`, the USB Serial/JTAG port, so that UART0 stays free for the Meshtastic radio.
-esp-println = { version = "0.18.0", default-features = false, features = ["log-04", "colors", "critical-section"] }
-esp-backtrace = { version = "0.20.0", features = ["println"] }
-esp-bootloader-esp-idf = "0.6.0"
-esp-rtos = { version = "0.4.0", features = [
+esp-println = { version = "0.19.0", default-features = false, features = ["log-04", "colors", "critical-section"] }
+esp-backtrace = { version = "0.21.0", features = ["println"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["unstable-hal"] }
+esp-rtos = { version = "0.5.0", features = [
   "embassy",
   "esp-radio",
   "esp-alloc",
 ] }
-esp-alloc = "0.11.0"
-esp-radio = { version = "=1.0.0-beta.1", features = [
+esp-alloc = "0.12.0"
+esp-radio = { version = "=1.0.0-rc.0", features = [
   "wifi",
   "ble",
   "coex",
   "esp-alloc",
   "unstable",
 ] }
-trouble-host = { version = "0.7.0", default-features = false, features = [
+trouble-host = { version = "0.8.0", default-features = false, features = [
   "peripheral",
   "gatt",
   "derive",
   "default-packet-pool-mtu-255",
 ] }
-bt-hci = "0.9.0"
+#bt-hci = "0.9.0"
 
 # Embedded
-embedded-io = "0.7.1"
+#embedded-io = "0.7.1"
 embedded-io-async = "0.7.0"
 embedded-nal-async = "0.9.0"
 embedded-hal = "1.0.0"
@@ -109,7 +109,7 @@ embassy-net = { version = "0.9.1", features = [
 
 # Storage
 embedded-storage = "0.3.1"
-esp-storage = "0.10.0"
+esp-storage = "0.11.0"
 
 # Serialization
 minicbor = { version = "2.3.1", default-features = false, features = [
@@ -120,28 +120,28 @@ minicbor = { version = "2.3.1", default-features = false, features = [
 sntpc = { version = "0.11.0", default-features = false }
 
 # Protobuf
-micropb = { version = "0.6.0", default-features = false, features = [
+micropb = { version = "0.8.0", default-features = false, features = [
   "encode",
   "decode",
   "enable-64bit",
 ] }
-micropb-gen = "0.6.0"
+micropb-gen = "0.8.0"
 
 # Cryptography
-ed25519-zebra = { version = "4.0.3", default-features = false }
-curve25519-dalek = { version = "4.1.3", default-features = false, features = ["zeroize"] }
-sha2 = { version = "0.10.9", default-features = false, features = ["force-soft-compact"] }
-sha1 = { version = "0.10.6", default-features = false }
-base64 = { version = "0.22.1", default-features = false }
-hkdf = { version = "0.12.4", default-features = false }
-chacha20poly1305 = { version = "0.10.1", default-features = false }
+ed25519-zebra = { version = "5.0", default-features = false }
+curve25519-dalek = { version = "5.1", default-features = false, features = ["zeroize"] }
+sha2 = { version = "0.11", default-features = false }
+sha1 = { version = "0.11", default-features = false }
+base64 = { version = "0.23.1", default-features = false }
+hkdf = { version = "0.13", default-features = false }
+chacha20poly1305 = { version = "0.11.0", default-features = false }
 zeroize = { version = "1.8", default-features = false }
 
 # Host-only: master SURI loading and hard derivation for identity provisioning
-sp-core = { version = "43", default-features = false, features = ["std"] }
+sp-core = { version = "45", default-features = false, features = ["std"] }
 
 # Proc-macro
-syn = { version = "2.0", features = ["full"] }
+syn = { version = "3.0", features = ["full"] }
 quote = "1.0"
 proc-macro2 = "1.0"
 proc-macro-crate = "3.5"
@@ -170,7 +170,7 @@ rpassword = "7"
 terminal_size = "0.4"
 thiserror = "2"
 uuid = "1"
-object = { version = "0.37", default-features = false, features = ["read_core", "elf", "std"] }
+object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
 rustc-demangle = "0.1"
 pin-project-lite = "0.2"
 

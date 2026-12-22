@@ -225,7 +225,7 @@ impl<'a, const SLOTS: usize> ControlHub<'a, SLOTS> {
 
     /// The access state the hub reports to, once bound.
     pub fn access(&self) -> Option<&'a ControlAccess> {
-        self.access.lock(Cell::get)
+        self.access.lock(|cell| cell.get())
     }
 
     /// A transport met a framing or I/O error of the given kind (not 0).

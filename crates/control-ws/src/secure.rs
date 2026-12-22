@@ -84,7 +84,7 @@
 //! assert!(other.on_server_hello(&server_hello).is_err());
 //! ```
 
-use chacha20poly1305::aead::{AeadInPlace, KeyInit};
+use chacha20poly1305::aead::{AeadInOut, KeyInit};
 use chacha20poly1305::{Tag, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
@@ -395,7 +395,7 @@ impl Channel {
         let tag = self
             .tx
             .cipher()
-            .encrypt_in_place_detached(&nonce, &header, buffer)
+            .encrypt_inout_detached(&nonce, &header, buffer.into())
             .map_err(|_| RecordError::Authentication)?;
         Ok((header, tag.into()))
     }
@@ -440,7 +440,7 @@ impl Channel {
         let nonce = self.rx.next_nonce()?;
         self.rx
             .cipher()
-            .decrypt_in_place_detached(&nonce, &header, buffer, &Tag::from(*tag))
+            .decrypt_inout_detached(&nonce, &header, buffer.into(), &Tag::from(*tag))
             .map_err(|_| RecordError::Authentication)
     }
 

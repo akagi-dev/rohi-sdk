@@ -70,7 +70,7 @@ impl Backends for FlashBackends {
         // Called by the log task with the log lock held.
         match kind {
             LogStorageKind::Internal => {
-                let (flash, region) = PARTITION.lock(Cell::get)?;
+                let (flash, region) = PARTITION.lock(|cell| cell.get())?;
                 let region = match region {
                     Ok(region) => region,
                     Err(error) => {

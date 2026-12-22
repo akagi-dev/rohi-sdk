@@ -58,7 +58,7 @@ mod esp32c6;
 
 use esp_hal::Async;
 use esp_hal::i2c::master::{BusTimeout, Config, ConfigError, I2c};
-use esp_hal::peripherals::{BT, FLASH, FROM_CPU_INTR0, TIMG0, WIFI};
+use esp_hal::peripherals::{BT, FLASH, TIMG0, WIFI};
 
 pub use esp32c6::Hardware;
 
@@ -66,8 +66,6 @@ pub use esp32c6::Hardware;
 pub struct Runtime {
     /// Timer group 0, the scheduler and Embassy time base.
     pub timg0: TIMG0<'static>,
-    /// Software interrupt for the `esp-rtos` scheduler.
-    pub sw_interrupt: FROM_CPU_INTR0<'static>,
     /// Wi-Fi radio.
     pub wifi: WIFI<'static>,
     /// Bluetooth radio.

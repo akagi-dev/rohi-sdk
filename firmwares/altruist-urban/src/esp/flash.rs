@@ -55,17 +55,16 @@ pub struct Partitions {
 
 /// Takes the flash peripheral, finds the partitions and shares the driver.
 /// Call once at boot.
-pub fn init(peripheral: FLASH<'static>) -> (Flash, Partitions) {
-    let mut driver = FlashStorage::new(peripheral);
+pub fn init(mut peripheral: FLASH<'static>) -> (Flash, Partitions) {
     let partitions = Partitions {
-        config: partition_region(&mut driver),
-        log: log_partition_region(&mut driver),
+        config: partition_region(&mut peripheral),
+        log: log_partition_region(&mut peripheral),
     };
     match &partitions.log {
         Ok(region) => info!("Log partition @ {:#x}+{:#x}", region.offset, region.length),
         Err(error) => error!("Log partition unavailable: {:?}", error),
     }
-    let cell = SHARED.init(Flash::cell(driver));
+    let cell = SHARED.init(Flash::cell(FlashStorage::new(peripheral)));
     #[cfg(feature = "crash-inject")]
     cell.lock(|flash| {
         // The lock and the driver are held, as in the middle of a write.

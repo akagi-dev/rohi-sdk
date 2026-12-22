@@ -81,7 +81,7 @@ async fn main(spawner: Spawner) -> ! {
     // `altruist_urban::esp::resources`.
     let heap = wireless_heap!(WIRELESS_HEAP_SIZE);
     let mut wireless = EspWireless::new(runtime.wifi, runtime.bt, heap);
-    esp_rtos::start(TimerGroup::new(runtime.timg0).timer0, runtime.sw_interrupt);
+    esp_rtos::start(TimerGroup::new(runtime.timg0).timer0);
     info!("Embassy execution engine ready");
 
     // The configuration task is the single owner of the store; everything else

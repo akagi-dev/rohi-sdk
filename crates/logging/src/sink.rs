@@ -71,7 +71,7 @@ impl<M: RawMutex, C: LogClock, const N: usize, const T: usize> LogSink<M, C, N, 
 
     /// The level records are kept at.
     pub fn level(&self) -> LogLevel {
-        self.level.lock(Cell::get)
+        self.level.lock(|cell| cell.get())
     }
 
     /// Changes the level; applies to the next log call.
@@ -81,13 +81,13 @@ impl<M: RawMutex, C: LogClock, const N: usize, const T: usize> LogSink<M, C, N, 
 
     /// Records dropped because the queue was full, since boot.
     pub fn dropped(&self) -> u64 {
-        self.dropped.lock(Cell::get)
+        self.dropped.lock(|cell| cell.get())
     }
 
     /// When a record was last dropped because the queue was full, in
     /// milliseconds since boot.
     pub fn last_drop_ms(&self) -> Option<u64> {
-        self.last_drop_ms.lock(Cell::get)
+        self.last_drop_ms.lock(|cell| cell.get())
     }
 
     /// Completes when a record is waiting, without taking it.

@@ -112,7 +112,9 @@ static ENTROPY: BlockingMutex<CriticalSectionRawMutex, Cell<Option<EntropySource
     BlockingMutex::new(Cell::new(None));
 
 fn access_entropy(dst: &mut [u8]) -> bool {
-    ENTROPY.lock(Cell::get).is_some_and(|source| source(dst))
+    ENTROPY
+        .lock(|cell| cell.get())
+        .is_some_and(|source| source(dst))
 }
 
 /// The access state of the control plane, see [`ACCESS`].
@@ -167,7 +169,7 @@ pub struct WsKey;
 #[cfg(any(feature = "std-ws", all(feature = "esp", not(feature = "no-ws"))))]
 impl rohi_sdk::ws::PskSource for WsKey {
     fn psk(&self) -> Option<[u8; PSK_LEN]> {
-        WS_KEY.lock(Cell::get)
+        WS_KEY.lock(|cell| cell.get())
     }
 }
 

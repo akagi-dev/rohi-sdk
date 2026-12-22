@@ -107,7 +107,7 @@ use esp_hal::Async;
 use esp_hal::dma_rx_stream_buffer;
 use esp_hal::i2c::master::{BusTimeout, Config as I2cConfig, I2c};
 use esp_hal::i2s::master::{Channels, DataFormat, I2s, TdmConfig};
-use esp_hal::peripherals::{BT, FLASH, FROM_CPU_INTR0, TIMG0, WIFI};
+use esp_hal::peripherals::{BT, FLASH, TIMG0, WIFI};
 use esp_hal::time::Rate;
 use esp_hal::uart::{self, RxConfig, Uart};
 use rohi_hal::sensors::noise::SAMPLE_RATE_HZ;
@@ -129,8 +129,6 @@ const I2S_DMA_CHUNK_BYTES: usize = 256;
 pub struct Runtime {
     /// Timer group 0, the scheduler time base of `esp-rtos` (also the Embassy time base).
     pub timg0: TIMG0<'static>,
-    /// Software interrupt used by the `esp-rtos` scheduler.
-    pub sw_interrupt: FROM_CPU_INTR0<'static>,
     /// Wi-Fi radio, handed to the network backend.
     pub wifi: WIFI<'static>,
     /// Bluetooth radio, handed to the BLE backend.

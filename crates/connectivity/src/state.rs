@@ -103,7 +103,7 @@ impl<M: RawMutex, const R: usize> ConnectivityState<M, R> {
 
     /// Whether the stored routes were refused for an unsupported endpoint scheme.
     pub fn is_unsupported(&self) -> bool {
-        self.unsupported.lock(Cell::get)
+        self.unsupported.lock(|cell| cell.get())
     }
 
     fn publish_empty(&self) {
@@ -119,7 +119,7 @@ impl<M: RawMutex, const R: usize> ConnectivityState<M, R> {
 
     /// Whether the stored routes could not be read.
     pub fn is_unreadable(&self) -> bool {
-        self.unreadable.lock(Cell::get)
+        self.unreadable.lock(|cell| cell.get())
     }
 
     /// The generation of the effective routes.

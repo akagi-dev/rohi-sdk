@@ -141,7 +141,7 @@ impl<const RX_DEPTH: usize, const TX_DEPTH: usize> Shared<RX_DEPTH, TX_DEPTH> {
     }
 
     fn link(&self) -> Link {
-        self.link.lock(Cell::get)
+        self.link.lock(|cell| cell.get())
     }
 
     fn update_link(&self, f: impl FnOnce(&mut Link)) {
@@ -436,7 +436,7 @@ impl<
         let controller: ExternalController<_, CONTROLLER_SLOTS> =
             ExternalController::new(self.connector);
         let shared = self.shared;
-        let mut resources: HostResources<_, DefaultPacketPool, CONNECTIONS, L2CAP_CHANNELS> =
+        let mut resources: HostResources<DefaultPacketPool, CONNECTIONS, L2CAP_CHANNELS> =
             HostResources::new();
         let stack = trouble_host::new(controller, &mut resources)
             .set_random_address(address())

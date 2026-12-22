@@ -184,7 +184,7 @@
 //! | Crate | Role |
 //! |-------|------|
 //! | [`rohi_config`] | the store and the [`ConfigStorage`](rohi_config::ConfigStorage) trait this crate implements |
-//! | `esp-storage`, `esp-bootloader-esp-idf` | flash driver and partition table parser (chip features only; `esp-storage` is re-exported as `esp::esp_storage`) |
+//! | `esp-storage`, `esp-bootloader-esp-idf`, `esp-hal` | flash driver, partition table parser and the `FLASH` peripheral the lookups read the table through (chip features only; `esp-storage` is re-exported as `esp::esp_storage`) |
 //! | `firmwares/altruist-urban` | owns the one store at runtime and ships the partition tables |
 //!
 //! ## Runtime ownership in the Altruist Urban firmware
@@ -223,7 +223,7 @@
 //! | [`EspStorageError`] | typed platform errors (`OutOfBounds`, `InvalidAlignment`, `InvalidRegion`, `ReadFailed`, `WriteFailed`, `EraseFailed`) |
 //! | [`layout`] | partition label, sector, slot and region sizes, kept in sync with the partition tables by a host test |
 //! | `esp::config_storage` | chip feature: partition lookup plus [`EspConfigStorage`] on `esp-storage` |
-//! | `esp::partition_region`, `esp::log_partition_region` | chip feature: the `rohi-cfg` and `rohi-log` lookups, as a [`FlashRegion`] |
+//! | `esp::partition_region`, `esp::log_partition_region` | chip feature: the `rohi-cfg` and `rohi-log` lookups from the `FLASH` peripheral (borrowed), as a [`FlashRegion`] |
 //! | [`SharedFlash`] | one flash driver behind a lock, shared by the owners of the partitions |
 //! | `esp::PartitionError` | chip feature: `PartitionTable`, `NotFound`, `TooSmall`, `Region` |
 //! | [`rohi_config::ConfigStore`] | the store itself, documented in [`rohi_config`] |

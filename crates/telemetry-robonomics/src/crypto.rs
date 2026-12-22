@@ -29,7 +29,7 @@
 //! The Ed25519 key of the device is never converted to a sealed-box key
 //! implicitly: [`KeyAgreement`] performs exactly the agreement above.
 
-use chacha20poly1305::aead::{AeadInPlace, KeyInit};
+use chacha20poly1305::aead::{AeadInOut, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use rohi_identity::{IdentityError, KeyAgreement, PublicKey};
@@ -128,10 +128,10 @@ pub fn encrypt_in_place(
     let mut key = key_for(agreement, recipient)?;
     let cipher = XChaCha20Poly1305::new(&key);
     key.zeroize();
-    let tag = match cipher.encrypt_in_place_detached(
+    let tag = match cipher.encrypt_inout_detached(
         &XNonce::from(*nonce),
         &[],
-        &mut out[..plaintext_len],
+        (&mut out[..plaintext_len]).into(),
     ) {
         Ok(tag) => tag,
         Err(_) => {
@@ -169,7 +169,8 @@ pub fn decrypt(
     let mut tag_bytes = [0u8; TAG_LEN];
     tag_bytes.copy_from_slice(&ciphertext[len..]);
     let tag = chacha20poly1305::Tag::from(tag_bytes);
-    match cipher.decrypt_in_place_detached(&XNonce::from(*nonce), &[], &mut out[..len], &tag) {
+    match cipher.decrypt_inout_detached(&XNonce::from(*nonce), &[], (&mut out[..len]).into(), &tag)
+    {
         Ok(()) => Ok(len),
         Err(_) => {
             out.zeroize();

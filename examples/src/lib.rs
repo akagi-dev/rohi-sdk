@@ -78,7 +78,7 @@ pub fn run(init: impl FnOnce(Spawner, Board)) -> ! {
 
     // `esp-rtos` provides the Embassy time base and needs a small heap for its task stacks.
     esp_alloc::heap_allocator!(size: RTOS_HEAP_SIZE);
-    esp_rtos::start(TimerGroup::new(runtime.timg0).timer0, runtime.sw_interrupt);
+    esp_rtos::start(TimerGroup::new(runtime.timg0).timer0);
     info!("Embassy execution engine ready");
 
     let board = match AltruistUrban::new(hardware) {
