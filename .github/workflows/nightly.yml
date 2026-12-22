@@ -49,7 +49,7 @@ jobs:
             chip: esp32c6
             build: build-esp32c6
             target: riscv32imac-unknown-none-elf
-            profile: release
+            profile: firmware
             flash: 8mb
             partitions: firmwares/altruist-urban/partitions-esp32c6.csv
           - firmware: altruist-insight
