@@ -40,14 +40,14 @@ jobs:
         include:
           - firmware: altruist-urban
             chip: esp32c3
-            build: build-esp32c3
+            build: build-urban-c3
             target: riscv32imc-unknown-none-elf
             profile: firmware
             flash: 4mb
             partitions: firmwares/altruist-urban/partitions-esp32c3.csv
           - firmware: altruist-urban
             chip: esp32c6
-            build: build-esp32c6
+            build: build-urban
             target: riscv32imac-unknown-none-elf
             profile: firmware
             flash: 8mb
