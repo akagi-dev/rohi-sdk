@@ -123,6 +123,7 @@ export class ControlClient {
     let response: Response;
     try {
       response = fromBinary(ResponseSchema, data);
+      if (response.protocolVersion !== PROTOCOL_VERSION) return this.fail(new ControlError("The device uses an unsupported protocol version", "protocol"));
     } catch {
       return this.fail(new ControlError("The device sent a message that is not a ROHI response", "protocol"));
     }
