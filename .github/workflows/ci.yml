@@ -195,8 +195,12 @@ jobs:
         include:
           - chip: esp32c3
             target: riscv32imc-unknown-none-elf
+            check: check-urban-c3
+            build: build-urban-c3
           - chip: esp32c6
             target: riscv32imac-unknown-none-elf
+            check: check-urban
+            build: build-urban
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -213,7 +217,7 @@ jobs:
         with:
           key: ${{ matrix.chip }}
       - name: Check
-        run: cargo check-${{ matrix.chip }}
+        run: cargo ${{ matrix.check }}
       - name: Check Insight
         if: matrix.chip == 'esp32c6'
         run: |
@@ -231,7 +235,7 @@ jobs:
       - name: Clippy examples
         run: cargo clippy -p rohi-examples --no-default-features --features ${{ matrix.chip }} --target ${{ matrix.target }} -- -D warnings
       - name: Build
-        run: cargo build-${{ matrix.chip }}
+        run: cargo ${{ matrix.build }}
       - name: Build Insight
         if: matrix.chip == 'esp32c6'
         run: |
