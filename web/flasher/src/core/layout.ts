@@ -18,8 +18,7 @@ export type Table = { blank: true } | { blank: false; partitions: Partition[] };
 
 /** Parses the 4 KiB partition table sector. Anything not exactly understood is an error. */
 export function parsePartitionTable(sector: Uint8Array): Table {
-  if (sector.length < ENTRY) fail("device-unsupported", "the partition table sector is truncated");
-  if (sector.subarray(0, TABLE_MAX).every((b) => b === 0xff)) return { blank: true };
+  if (sector.length < TABLE_MAX) fail("device-unsupported", "the partition table sector is truncated");
   const view = new DataView(sector.buffer, sector.byteOffset, sector.byteLength);
   const partitions: Partition[] = [];
   for (let at = 0; at + ENTRY <= Math.min(sector.length, TABLE_MAX); at += ENTRY) {
