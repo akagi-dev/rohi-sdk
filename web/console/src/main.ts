@@ -75,6 +75,7 @@ $("connect").addEventListener("submit", async (event) => {
   try {
     const channel = await openWebSocket(check.url);
     const session = new ControlClient(channel);
+    client = session;
     const original = channel.onclose;
     channel.onclose = (reason) => {
       original?.(reason);
