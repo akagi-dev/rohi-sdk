@@ -1,16 +1,9 @@
-<div align="center">
-  
-![ROHI Logo](./docs/images/logo.svg)
-  
-# Robonomics Open Hardware Interface (ROHI) SDK
-
-
-> This SDK provides the components to build such firmware for devices powered by [Robonomics Network](https://robonomics.network/),
-> a Web3 cloud platform designed to manage IoT devices and robotics.
+# Robonomics Open Hardware Interface
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) [![Crates.io Version](https://img.shields.io/crates/v/rohi-hal)](https://crates.io/crates/hal) [![Documentation](https://docs.rs/rohi-hal/badge.svg)](https://docs.rs/rohi-hal)
 
-</div>
+> This SDK provides the components to build such firmware for devices powered by [Robonomics Network](https://robonomics.network/),
+> a Web3 cloud platform designed to manage IoT devices and robotics.
 
 ## 🌟 Features
 
