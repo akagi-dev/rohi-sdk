@@ -61,8 +61,9 @@ function parseWall(text: string): Date | null | undefined {
   if (text === "-") return null;
   const match = WALL.exec(text);
   if (!match) return undefined;
+  const [year = NaN, month = NaN, day = NaN, hour = NaN, minute = NaN, second = NaN, milli = NaN] = match.slice(1).map(Number);
   const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, milli));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && date.getUTCHours() === hour && date.getUTCMinutes() === minute && date.getUTCSeconds() === second && date.getUTCMilliseconds() === milli ? date : undefined;
+  return date.getTime() >= 0 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && date.getUTCHours() === hour && date.getUTCMinutes() === minute && date.getUTCSeconds() === second && date.getUTCMilliseconds() === milli ? date : undefined;
 }
 
 /** The wall-clock time as the device writes it; null when it is unknown or cannot be written. */

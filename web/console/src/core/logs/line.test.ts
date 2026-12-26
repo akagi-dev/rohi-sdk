@@ -42,6 +42,7 @@ describe("a line of the device log", () => {
       expect(parseLine(line)?.wallTime?.getTime()).toBe(secs * 1000);
     }
     expect(formatLine(record({ wallTime: new Date(253_402_300_800_000) }))).toContain(" - WARN ");
+    expect(parseLine("1 2 2026-+1-+2T+3:+4:+5.+06Z WARN t: m")?.wallTime?.toISOString()).toBe("2026-01-02T03:04:05.006Z");
   });
 
   it("reads back as written", () => {
@@ -110,6 +111,8 @@ describe("a line of the device log", () => {
     "1 2 2026-13-01T00:00:00.000Z WARN t: m",
     "1 2 2026-00-01T00:00:00.000Z WARN t: m",
     "1 2 2026-01-32T00:00:00.000Z WARN t: m",
+    "1 2 2026-02-29T00:00:00.000Z WARN t: m",
+    "1 2 2024-04-31T00:00:00.000Z WARN t: m",
     "1 2 2026-01-01T24:00:00.000Z WARN t: m",
     "1 2 2026-01-01T00:60:00.000Z WARN t: m",
     "1 2 2026-01-01T00:00:60.000Z WARN t: m",
