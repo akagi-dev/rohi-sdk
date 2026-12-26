@@ -89,7 +89,7 @@ describe("the list", () => {
 
   it("marks the selected action and says what is not on the device", async () => {
     await start(["system", "reboot"]);
-    await until(() => expect(all("[aria-current=true]").map((a) => a.getAttribute("href"))).toEqual(["#/tools/actions/system/reboot"]));
+    await until(() => expect(all("[aria-current=true]").map((a) => a.getAttribute("href"))).toEqual(["#/control/actions/system/reboot"]));
     await shows("changes the device");
     show("system", "nope");
     await shows("system.nope is not on this device.");

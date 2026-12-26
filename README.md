@@ -1,7 +1,6 @@
 <div align="center">
   
-![ROHI Logo](./docs/images/robo-hw-logo-white.png#gh-dark-mode-only)
-![ROHI Logo](./docs/images/robo-hw-logo-black.png#gh-light-mode-only)
+![ROHI Logo](./docs/images/logo.svg)
   
 # Robonomics Open Hardware Interface (ROHI) SDK
 

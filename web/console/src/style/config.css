@@ -1,4 +1,4 @@
-/* Tools > Configuration. */
+/* Control > Configuration. */
 .config-list a { flex-wrap: wrap; gap: 0 1ch; }
 .config-tags { gap: .25rem 1ch; }
 .config-value { overflow-wrap: anywhere; min-width: 14ch; }

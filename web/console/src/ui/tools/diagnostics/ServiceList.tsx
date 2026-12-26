@@ -11,7 +11,7 @@ export function ServiceList({ services, selected }: { services: readonly Service
         const [label, tone] = serviceHealth(service.health);
         return (
           <li key={service.serviceId}>
-            <a href={href("tools", "diagnostics", service.name)} aria-current={service.name === selected ? "true" : undefined}>
+            <a href={href("control", "diagnostics", service.name)} aria-current={service.name === selected ? "true" : undefined}>
               <span>{service.name}</span>
               <Badge tone={tone}>{label}</Badge>
             </a>

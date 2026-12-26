@@ -1,4 +1,4 @@
-/* The Dashboard and Tools > Diagnostics. */
+/* The Dashboard and Control > Diagnostics. */
 .overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 48ch), 1fr)); gap: 1rem; }
 .overview .panel { align-content: start; }
 .list-none { padding: .15rem 1ch; }

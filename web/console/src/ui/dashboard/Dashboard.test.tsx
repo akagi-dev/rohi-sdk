@@ -108,17 +108,17 @@ describe("Dashboard with a device", () => {
       "degraded",
     ]);
     expect(links(panel("Services"))).toEqual([
-      ["#/tools/diagnostics/wireless", "wirelessdegraded"],
-      ["#/tools/diagnostics/sensors", "sensorsok"],
-      ["#/tools/diagnostics/system", "systemok"],
-      ["#/tools/diagnostics/logging", "loggingunknown"],
+      ["#/control/diagnostics/wireless", "wirelessdegraded"],
+      ["#/control/diagnostics/sensors", "sensorsok"],
+      ["#/control/diagnostics/system", "systemok"],
+      ["#/control/diagnostics/logging", "loggingunknown"],
     ]);
     expect(rows(panel("Needs attention"))).toEqual([["warning", "wireless", "connection_timeout", "42s"]]);
-    expect(links(panel("Needs attention"))).toEqual([["#/tools/diagnostics/wireless", "wireless"]]);
+    expect(links(panel("Needs attention"))).toEqual([["#/control/diagnostics/wireless", "wireless"]]);
     expect(links(panel("Quick actions"))).toEqual([
-      ["#/tools/config", "Configuration2 sections"],
-      ["#/tools/actions", "Actions9 actions"],
-      ["#/tools/diagnostics", "Diagnostics4 services"],
+      ["#/control/config", "Configuration2 sections"],
+      ["#/control/actions", "Actions9 actions"],
+      ["#/control/diagnostics", "Diagnostics4 services"],
       ["#/firmware", "Firmware"],
     ]);
     expect(root.textContent).toMatch(/Last updated \d\d:\d\d:\d\d/);

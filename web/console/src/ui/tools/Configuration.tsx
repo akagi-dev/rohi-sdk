@@ -35,7 +35,7 @@ export function Configuration({ path }: { path: readonly string[] }) {
             const edits = sectionWork(session, s.id).draft.value.size;
             return (
               <li key={String(s.id)}>
-                <a href={href("tools", "config", s.name)} aria-current={s === selected ? "true" : undefined}>
+                <a href={href("control", "config", s.name)} aria-current={s === selected ? "true" : undefined}>
                   <span>{s.name}</span>
                   {edits > 0 && <span>unsaved edits: {edits}</span>}
                 </a>
@@ -208,7 +208,7 @@ function SectionEditor({ name, view, work, live, check }: SectionEditorProps) {
         {outcome?.error && <p class="error mono-wrap" role="alert">{outcome.text}</p>}
         {work.restart.value && (
           <p class="warn" role="status">
-            The change takes effect after a restart. Open <a href={href("tools", "actions")}>Tools &gt; Actions</a> to restart the device.
+            The change takes effect after a restart. Open <a href={href("control", "actions")}>Control &gt; Actions</a> to restart the device.
           </p>
         )}
       </div>

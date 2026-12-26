@@ -28,13 +28,13 @@ async function refresh(session: DeviceSession, priority: Priority): Promise<void
   if (session.actions.state.peek().error !== undefined) await session.actions.refresh();
 }
 
-/** A category of Tools with what the device listed; without a link when it listed nothing. */
+/** A category of Control with what the device listed; without a link when it listed nothing. */
 function ToolLink({ id, title, noun, list }: { id: string; title: string; noun: string; list: ResourceState<readonly unknown[]> }) {
   const count = list.value?.length;
   if (count === 0) return <li class="dim list-none">{title}: none on this device</li>;
   return (
     <li>
-      <a href={href("tools", id)}>
+      <a href={href("control", id)}>
         <span>{title}</span>
         {count !== undefined && <Badge>{count} {count === 1 ? noun : `${noun}s`}</Badge>}
       </a>

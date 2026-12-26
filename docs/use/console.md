@@ -14,7 +14,7 @@ services and actions from the device through the [control protocol](../build/con
 
 | For | Browser | Device |
 |-----|---------|--------|
-| Dashboard, Tools, Terminal, Logs | Chrome or Edge with Web Bluetooth (desktop or Android), on an HTTPS page | ROHI firmware that advertises the control service |
+| Dashboard, Control, Terminal, Logs | Chrome or Edge with Web Bluetooth (desktop or Android), on an HTTPS page | ROHI firmware that advertises the control service |
 | Serial Monitor, USB install | desktop Chrome or Edge with Web Serial, on an HTTPS page | a USB cable that carries data; no working firmware needed |
 
 Firefox and Safari have neither API. The Console says what is missing instead of offering controls that cannot work.
@@ -24,7 +24,7 @@ Firefox and Safari have neither API. The Console says what is missing instead of
 | Area | What it is for |
 |------|----------------|
 | **Dashboard** | Is the device healthy, and what needs attention: identity, firmware build, uptime, the device health as the firmware reports it, every service with its health, the active issues, and when all this was last read. |
-| **Tools** | Everything the device lets a client do, discovered from its schema: **Configuration**, **Actions** and **Diagnostics** (the detailed status of each service). |
+| **Control** | Everything the device lets a client do, discovered from its schema: **Configuration**, **Actions** and **Diagnostics** (the detailed status of each service). |
 | **Firmware** | The firmware the device runs, the published releases, and the USB installer. See [Install firmware from the browser](flasher.md). |
 | **Dock** | At the bottom of every screen, collapsed until you open it (`` Ctrl+` ``): **Terminal**, **Logs** and **Serial**. Drag its top edge or use the arrow keys on it to resize; on a phone it opens as a bottom sheet. |
 
@@ -47,7 +47,7 @@ the device may have carried it out, so the Console never sends it again by itsel
 To try it without a board, run the `std` Altruist Urban as a BLE peripheral on Linux, see
 [Linux BLE peripheral and mobile testing](../guides/linux-ble.md).
 
-## Tools
+## Control
 
 **Configuration.** Pick a section. Each field shows its type, unit, whether it follows the firmware default or is
 overridden, and its current value. Edit a draft, **Validate** it on the device without storing anything, then **Apply**

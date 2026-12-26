@@ -15,7 +15,7 @@ function ServiceIssues({ service, at }: { service: ServiceStatusSummary; at?: Da
   const { session } = useServices();
   const { value: view, at: readAt, error } = useResource(session.service(service.serviceId));
   const live = session.live.value;
-  const link = <a href={href("tools", "diagnostics", service.name)}>{service.name}</a>;
+  const link = <a href={href("control", "diagnostics", service.name)}>{service.name}</a>;
   const [health, tone] = serviceHealth(service.health);
 
   // The issues do not change while the revision stays, so an issue is older by the time since its detail was read.

@@ -5,7 +5,7 @@ with its hashed assets in `/app/`:
 
 | Page | Entry | What it is |
 |------|-------|------------|
-| `/console/` | `console/index.html`, `src/main.tsx` | The workspace for one device: Dashboard, Tools, Firmware and the dock (Terminal, Logs, Serial). Control over **Bluetooth LE only**. |
+| `/console/` | `console/index.html`, `src/main.tsx` | The workspace for one device: Dashboard, Control, Firmware and the dock (Terminal, Logs, Serial). Control over **Bluetooth LE only**. |
 
 Experimental. The BLE link of the current firmware has no pairing and no encryption; the UI says so wherever it matters.
 User documentation: `docs/use/console.md`, `docs/use/flasher.md`.

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="148" viewBox="0 0 480 148" role="img" aria-label="ROHI">
+  <style>
+    text { font: 700 20px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+    g { fill: #33ff33; animation: type .01s backwards; }
+    .cursor { fill: #33ff33; animation: blink 1s steps(1) infinite; }
+    @keyframes type { from { opacity: 0; } }
+    @keyframes blink { 50% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { g, .cursor { animation: none !important; } }
+  </style>
+  <rect width="100%" height="100%" fill="#000000"/>
+  <g style="animation-delay:0.00s"><text x="24" y="40">#</text><text x="24" y="60">#</text><text x="24" y="80">#</text><text x="24" y="100">#</text><text x="24" y="120">#</text></g>
+  <g style="animation-delay:0.04s"><text x="36" y="40">#</text><text x="36" y="60">#</text><text x="36" y="80">#</text><text x="36" y="100">#</text><text x="36" y="120">#</text></g>
+  <g style="animation-delay:0.08s"><text x="48" y="40">#</text><text x="48" y="80">#</text></g>
+  <g style="animation-delay:0.12s"><text x="60" y="40">#</text><text x="60" y="80">#</text></g>
+  <g style="animation-delay:0.16s"><text x="72" y="40">#</text><text x="72" y="80">#</text><text x="72" y="100">#</text></g>
+  <g style="animation-delay:0.20s"><text x="84" y="40">#</text><text x="84" y="60">#</text><text x="84" y="80">#</text><text x="84" y="100">#</text><text x="84" y="120">#</text></g>
+  <g style="animation-delay:0.24s"><text x="96" y="60">#</text><text x="96" y="120">#</text></g>
+  <g style="animation-delay:0.36s"><text x="132" y="60">#</text><text x="132" y="80">#</text><text x="132" y="100">#</text></g>
+  <g style="animation-delay:0.40s"><text x="144" y="40">#</text><text x="144" y="60">#</text><text x="144" y="80">#</text><text x="144" y="100">#</text><text x="144" y="120">#</text></g>
+  <g style="animation-delay:0.44s"><text x="156" y="40">#</text><text x="156" y="120">#</text></g>
+  <g style="animation-delay:0.48s"><text x="168" y="40">#</text><text x="168" y="120">#</text></g>
+  <g style="animation-delay:0.52s"><text x="180" y="40">#</text><text x="180" y="120">#</text></g>
+  <g style="animation-delay:0.56s"><text x="192" y="40">#</text><text x="192" y="60">#</text><text x="192" y="80">#</text><text x="192" y="100">#</text><text x="192" y="120">#</text></g>
+  <g style="animation-delay:0.60s"><text x="204" y="60">#</text><text x="204" y="80">#</text><text x="204" y="100">#</text></g>
+  <g style="animation-delay:0.72s"><text x="240" y="40">#</text><text x="240" y="60">#</text><text x="240" y="80">#</text><text x="240" y="100">#</text><text x="240" y="120">#</text></g>
+  <g style="animation-delay:0.76s"><text x="252" y="40">#</text><text x="252" y="60">#</text><text x="252" y="80">#</text><text x="252" y="100">#</text><text x="252" y="120">#</text></g>
+  <g style="animation-delay:0.80s"><text x="264" y="80">#</text></g>
+  <g style="animation-delay:0.84s"><text x="276" y="80">#</text></g>
+  <g style="animation-delay:0.88s"><text x="288" y="80">#</text></g>
+  <g style="animation-delay:0.92s"><text x="300" y="40">#</text><text x="300" y="60">#</text><text x="300" y="80">#</text><text x="300" y="100">#</text><text x="300" y="120">#</text></g>
+  <g style="animation-delay:0.96s"><text x="312" y="40">#</text><text x="312" y="60">#</text><text x="312" y="80">#</text><text x="312" y="100">#</text><text x="312" y="120">#</text></g>
+  <g style="animation-delay:1.08s"><text x="348" y="40">#</text><text x="348" y="120">#</text></g>
+  <g style="animation-delay:1.12s"><text x="360" y="40">#</text><text x="360" y="120">#</text></g>
+  <g style="animation-delay:1.16s"><text x="372" y="40">#</text><text x="372" y="60">#</text><text x="372" y="80">#</text><text x="372" y="100">#</text><text x="372" y="120">#</text></g>
+  <g style="animation-delay:1.20s"><text x="384" y="40">#</text><text x="384" y="60">#</text><text x="384" y="80">#</text><text x="384" y="100">#</text><text x="384" y="120">#</text></g>
+  <g style="animation-delay:1.24s"><text x="396" y="40">#</text><text x="396" y="120">#</text></g>
+  <g style="animation-delay:1.28s"><text x="408" y="40">#</text><text x="408" y="120">#</text></g>
+  <g class="cursor"><text x="432" y="120">_</text><text x="444" y="120">_</text></g>
+</svg>

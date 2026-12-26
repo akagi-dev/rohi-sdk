@@ -48,10 +48,10 @@ describe("Diagnostics list", () => {
   it("lists the services with their health and a hint, and reads no detail", async () => {
     const { firmware } = await open(urbanCatalog());
     expect([...root.querySelectorAll(".list a")].map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
-      ["#/tools/diagnostics/wireless", "wirelessdegraded"],
-      ["#/tools/diagnostics/sensors", "sensorsok"],
-      ["#/tools/diagnostics/system", "systemok"],
-      ["#/tools/diagnostics/logging", "loggingunknown"],
+      ["#/control/diagnostics/wireless", "wirelessdegraded"],
+      ["#/control/diagnostics/sensors", "sensorsok"],
+      ["#/control/diagnostics/system", "systemok"],
+      ["#/control/diagnostics/logging", "loggingunknown"],
     ]);
     expect(root.textContent).toContain("Select a service");
     expect(root.querySelector("input")).toBeNull();

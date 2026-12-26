@@ -29,11 +29,11 @@ describe("router", () => {
   it("maps the hash to an area and falls back to the Dashboard", async () => {
     expect(areaOf([])).toBe("dashboard");
     expect(areaOf(["nonsense"])).toBe("dashboard");
-    expect(areaOf(["tools", "config", "wireless"])).toBe("tools");
-    expect(href("tools", "config", "a b/c")).toBe("#/tools/config/a%20b%2Fc");
-    navigate("tools", "actions", "a b");
+    expect(areaOf(["control", "config", "wireless"])).toBe("control");
+    expect(href("control", "config", "a b/c")).toBe("#/control/config/a%20b%2Fc");
+    navigate("control", "actions", "a b");
     await tick();
-    expect(route.value).toEqual(["tools", "actions", "a b"]);
+    expect(route.value).toEqual(["control", "actions", "a b"]);
     navigate("dashboard");
     await tick();
   });

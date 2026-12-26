@@ -1,6 +1,6 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
 
-export const AREAS = ["dashboard", "tools", "firmware"] as const;
+export const AREAS = ["dashboard", "control", "firmware"] as const;
 export type Area = (typeof AREAS)[number];
 
 const parse = (hash: string): string[] =>
@@ -19,7 +19,7 @@ const parse = (hash: string): string[] =>
 const current = signal<string[]>(typeof location === "undefined" ? [] : parse(location.hash));
 if (typeof addEventListener !== "undefined") addEventListener("hashchange", () => (current.value = parse(location.hash)));
 
-/** The segments of the route: `#/tools/config/wireless` is `["tools", "config", "wireless"]`. */
+/** The segments of the route: `#/control/config/wireless` is `["control", "config", "wireless"]`. */
 export const route: ReadonlySignal<string[]> = current;
 
 /** The area a route belongs to; an unknown or empty route is the Dashboard. */

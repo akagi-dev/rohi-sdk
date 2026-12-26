@@ -51,9 +51,9 @@ export function Tools({ path }: { path: readonly string[] }) {
   return (
     <>
       <Tabs
-        label="Tools"
+        label="Control"
         active={category.id}
-        onSelect={(id) => navigate("tools", id)}
+        onSelect={(id) => navigate("control", id)}
         tabs={CATEGORIES.map((c) => {
           const count = c.count(session);
           return { id: c.id, label: c.title, badge: count === undefined ? undefined : String(count) };

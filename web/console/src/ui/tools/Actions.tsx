@@ -75,7 +75,7 @@ function ActionList({ actions, selected, stale, at }: { actions: readonly Action
                 const access = accessText(info.access);
                 return (
                   <li key={info.id}>
-                    <a href={href("tools", "actions", info.service, info.name)} aria-current={info === selected ? "true" : undefined}>
+                    <a href={href("control", "actions", info.service, info.name)} aria-current={info === selected ? "true" : undefined}>
                       <span class="mono-wrap">{info.name}</span>
                       <span title={access.phrase}><Badge tone={access.tone}>{access.word}</Badge></span>
                     </a>

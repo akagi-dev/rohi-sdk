@@ -10,7 +10,7 @@ import { Dock, type DockTab } from "./Dock";
 import { AREAS, areaOf, href, route, type Area } from "./router";
 import { TitleBar } from "./TitleBar";
 
-const TITLES: Record<Area, string> = { dashboard: "Dashboard", tools: "Tools", firmware: "Firmware" };
+const TITLES: Record<Area, string> = { dashboard: "Dashboard", control: "Control", firmware: "Firmware" };
 
 function MenuBar({ area }: { area: Area }) {
   return (
@@ -52,7 +52,7 @@ export function App({ services, dock }: { services: Services; /** Dock tab to op
         <main class="workspace">
           <h1>{TITLES[area]}</h1>
           {area === "dashboard" && <Dashboard />}
-          {area === "tools" && <Tools path={rest} />}
+          {area === "control" && <Tools path={rest} />}
           {area === "firmware" && <Firmware />}
         </main>
       </div>

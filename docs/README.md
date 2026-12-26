@@ -1,6 +1,6 @@
 # Introduction
 
-<img class="right" src="images/robo-hw-logo-black.png" alt="The ROHI logo" />
+<img class="right" src="images/logo.svg" alt="The ROHI logo" />
 
 **ROHI** (Robonomics Open Hardware Interface) is an open ecosystem for IoT firmware built around a common
 **control protocol**. Firmware that implements the protocol can be operated by shared clients, whether it was written

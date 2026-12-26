@@ -82,8 +82,8 @@ describe("sections and fields", () => {
   it("lists what the device has and hints without a selection", async () => {
     await open([]);
     expect([...root.querySelectorAll(".list a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["wireless", "#/tools/config/wireless"],
-      ["logging", "#/tools/config/logging"],
+      ["wireless", "#/control/config/wireless"],
+      ["logging", "#/control/config/logging"],
     ]);
     expect(text()).toContain("Choose a section");
     expect(firmware.requests.some((r) => r.request.case === "getConfigSchema")).toBe(false);
@@ -282,7 +282,7 @@ describe("validate and apply", () => {
     await type("ble_name", "kitchen");
     await click("Apply");
     await until(() => text().includes("The change takes effect after a restart"), "the note");
-    expect(root.querySelector('a[href="#/tools/actions"]')).toBeTruthy();
+    expect(root.querySelector('a[href="#/control/actions"]')).toBeTruthy();
     await until(() => text().includes("Applied"), "the read-back");
     await type("wifi_ssid", "lab");
     expect(text()).toContain("The change takes effect after a restart");

@@ -17,7 +17,8 @@ mkdir -p "$out/assets"
 cp -r "$root/docs/book/." "$out/docs/"
 cp -r "$root/web/console/dist/." "$out/"
 cp -r "$root/web/site/." "$out/"
-cp "$root/docs/images/robo-hw-logo-white.png" "$out/assets/logo.png"
+cp "$root/docs/images/logo.svg" "$out/assets/logo.svg"
+cp "$root/docs/theme/favicon.svg" "$out/assets/favicon.svg"
 
 # Pages sets a short cache lifetime on every file: hash the shared stylesheet so a change is never served stale.
 hash="$(sha256sum "$out/assets/site.css" | cut -c1-10)"
