@@ -291,7 +291,7 @@ export class SerialLogSource {
   private async pulse(port: SerialPort): Promise<void> {
     await port.setSignals({ dataTerminalReady: false, requestToSend: true });
     await sleep(RESET_MS);
-    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => undefined);
   }
 
   private changed(): void {
