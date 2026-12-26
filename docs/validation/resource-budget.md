@@ -9,6 +9,14 @@ The before/after report of the compact firmware change (optional LZ4, a 128 KiB 
 telemetry capacities, a smaller signed packet, TCP-only encryption) is [Compact firmware report](compact-firmware-report.md);
 its numbers replace the older ones of this page where they differ.
 
+## Urban TCP buffer reduction (2026-12-26)
+
+The two TCP slots now have 512-byte RX and TX buffers each, instead of 1,024 bytes.
+With Rust 1.100.1 and the ESP32-C3 `firmware` profile, `.bss` decreased from 191,944
+to 189,896 bytes, below the unchanged 190,464-byte limit. The radio heap and the
+number of connections are unchanged. Smaller buffers may reduce throughput;
+throughput and Wi-Fi/BLE coexistence with this configuration are not measured on hardware.
+
 ## WebSocket control migration (2026-12-01)
 
 Static measurements compare original revision `11dbcc3d5388d064b83ba054f51fa5ec043851c0` with the
