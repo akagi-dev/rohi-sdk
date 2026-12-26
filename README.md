@@ -34,13 +34,20 @@
 * Wi-Fi station and portable DNS/TCP networking.
 * Local BLE and WebSocket control (`ws://`) with the `rohi` desktop client; see [access and key setup](docs/use/desktop/access.md).
 
+## 📡 Control protocol
+
+A client discovers a device's settings, status and actions from the device itself, over BLE or WebSocket, using
+Protobuf messages (`rohi.control.v2`, still under development). The schema is published on the Buf Schema Registry:
+[`buf.build/akagi-dev/rohi-control-proto`](https://buf.build/akagi-dev/rohi-control-proto) — use the release matching
+your firmware. Details: [control protocol](docs/build/control-protocol.md).
+
 ## ⚡ Quickstart
 
 ```bash
 nix develop                  # or install the toolchain from rust-toolchain.toml
 cargo test                   # host tests, no hardware needed
-cargo check-esp32c3 && cargo check-esp32c6
-cargo flash-esp32c3  # flash a board
+cargo check-urban-c3 && cargo check-urban
+cargo flash-urban-c3  # flash a C3 board
 ```
 
 More: [usage examples](examples/src/bin) and the **[ROHI SDK Book](https://rohi.akagi.dev/docs/)**.
