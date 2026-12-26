@@ -6,7 +6,7 @@
 ## Today
 
 - The source of the reference firmware is this repository. Build it for your chip and flash it with `cargo run`, see
-  [Quick start](../build/quick-start.md). Only unsigned development images are published (the rolling `nightly` pre-release, installable with the [Flasher](../use/flasher.md)); there are no stable or signed releases.
+  [Quick start](../build/quick-start.md). Only unsigned development images are published (the rolling `nightly` pre-release, installable with the [browser installer](../use/flasher.md)); there are no stable or signed releases.
 - A custom firmware needs no approval to be operated with `rohi`: it only has to implement the
   [control protocol](../build/control-protocol.md) ([Compatibility](compatibility.md)).
 - To share a firmware, publish its source and say which board and chip it targets and which ROHI revision it was built

@@ -5,7 +5,7 @@ on:
   push:
     branches: ["master"]
 
-  # Republishes the site when a new nightly release is published, so the Flasher serves the latest images
+  # Republishes the site when a new nightly release is published, so the installer serves the latest images
   workflow_run:
     workflows: ["Nightly firmware"]
     types: [completed]
@@ -45,15 +45,15 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/console/package-lock.json
-      - name: Build the Console and the Flasher
+      - name: Build the Console
         working-directory: web/console
         run: npm ci && npm test && npm run build
-      # GitHub release downloads send no CORS headers: stage the verified nightly images next to the Flasher
+      # GitHub release downloads send no CORS headers: stage the verified nightly images next to the Console
       - name: Stage nightly firmware
         working-directory: web/console
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/fetch-nightly.mjs dist/flasher/firmware/nightly
+        run: node scripts/fetch-nightly.mjs dist/firmware/nightly
       - name: Assemble the site
         run: scripts/assemble-site.sh site
       - name: Check the site

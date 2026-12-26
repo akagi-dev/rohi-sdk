@@ -212,13 +212,13 @@ describe("SerialLogSource", () => {
     expect(fake.calls.at(-1)).toBe("close");
     expect(ports.owner.value).toBe("flasher");
     expect(source.state.value).toBe("closed");
-    expect(source.notice.value).toBe("Released for the Flasher");
+    expect(source.notice.value).toBe("Released for the installer");
 
     const other = fakePort();
     await expect(source.open(other.port)).rejects.toBeInstanceOf(PortBusyError);
     expect(other.calls).toEqual([]);
     expect(source.state.value).toBe("closed");
-    expect(source.notice.value).toContain("Flasher");
+    expect(source.notice.value).toContain("installer");
     expect(ports.owner.value).toBe("flasher");
     lease.release();
     await source.open(other.port);
@@ -229,7 +229,7 @@ describe("SerialLogSource", () => {
     let opened = () => {};
     const { ports, source, fake } = setup({ onOpen: () => new Promise((r) => (opened = r)) });
     const opening = source.open(fake.port);
-    const failed = expect(opening).rejects.toThrow("Released for the Flasher");
+    const failed = expect(opening).rejects.toThrow("Released for the installer");
     await settle();
     const flasher = ports.acquire("flasher", async () => {});
     await settle();
@@ -238,7 +238,7 @@ describe("SerialLogSource", () => {
     await flasher;
     await failed;
     expect(fake.calls).toEqual(["open 115200", "close"]);
-    expect(source.notice.value).toBe("Released for the Flasher");
+    expect(source.notice.value).toBe("Released for the installer");
   });
 
   it("closes the open connection when another one is opened; the last call wins", async () => {

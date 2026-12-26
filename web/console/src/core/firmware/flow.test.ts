@@ -9,7 +9,7 @@ import { COMMIT, fakeRelease, fakeRom, image } from "./testkit";
 const c3 = image("esp32c3", 4);
 const c6 = image("esp32c6", 8);
 
-/** One physical port, used by the monitor and by the Flasher; `calls` is what happened to it, in order. */
+/** One physical port, used by the monitor and by the installer; `calls` is what happened to it, in order. */
 function fakePort(calls: string[], openErrors = 0) {
   const port = {
     readable: null as ReadableStream<Uint8Array> | null,
@@ -101,7 +101,7 @@ describe("releases", () => {
     await Promise.all([flow.start(), flow.start()]);
     await flow.start();
     expect(flow.state.value.kind).toBe("choosing");
-    expect(release.requests).toEqual(["/flasher/firmware/nightly/manifest.json?v=manifest"]);
+    expect(release.requests).toEqual(["/firmware/nightly/manifest.json?v=manifest"]);
   });
 
   it("retries a release that could not be read", async () => {
@@ -160,7 +160,7 @@ describe("releases", () => {
     expect(flow.chip.value).toBe("");
     await flow.selectChip("esp32c6");
     expect(states).toEqual(["loading-manifest", "choosing", "downloading", "ready"]);
-    expect(release.requests.at(-1)).toBe(`/flasher/firmware/nightly/altruist-urban-esp32c6.bin?v=${COMMIT}`);
+    expect(release.requests.at(-1)).toBe(`/firmware/nightly/altruist-urban-esp32c6.bin?v=${COMMIT}`);
     expect(flow.image.value?.artifact.target).toBe("esp32c6");
   });
 
@@ -283,7 +283,7 @@ describe("port hand-over", () => {
     ]);
     expect(serial.state.value).toBe("open");
     expect(ports.owner.value).toBe("monitor");
-    expect(serial.lines()).toContain("-- Released for the Flasher --");
+    expect(serial.lines()).toContain("-- Released for the installer --");
     expect(serial.lines()).toContain("-- Device reset --");
     await serial.close();
   });
@@ -295,7 +295,7 @@ describe("port hand-over", () => {
     session.write = () => new Promise((_, reject) => (fail = reject));
     const run = flow.install();
     await vi.waitFor(() => expect(flow.state.value).toMatchObject({ stage: "write" }));
-    expect(serial.notice.value).toBe("Released for the Flasher");
+    expect(serial.notice.value).toBe("Released for the installer");
     expect(flow.busy.value).toBe(true);
     await expect(serial.open(port)).rejects.toBeInstanceOf(PortBusyError);
     flow.consent.value = true;
@@ -310,7 +310,7 @@ describe("port hand-over", () => {
     expect(calls.filter((c) => c.startsWith("open"))).toHaveLength(1);
   });
 
-  it("does not start while the Flasher lease is held elsewhere", async () => {
+  it("does not start while the installer lease is held elsewhere", async () => {
     const { flow, ports, connect } = await ready();
     const lease = await ports.acquire("flasher", async () => {});
     expect(flow.busy.value).toBe(true);

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "preact/hooks";
-import { useSerialServices } from "../../app/context";
+import { useSerialServices } from "../../app/services";
 import { exportName } from "../../core/serial/export";
 import { BAUD_RATES, type SerialState } from "../../core/serial/source";
 import "../../style/dock-tabs.css";
@@ -15,7 +15,7 @@ const stateText = (state: SerialState, baudRate: number): string =>
 
 /**
  * The raw output of a USB serial port. Read-only: nothing here writes to the port, and Reset is a line signal. It needs
- * no device session, so it also runs on the standalone Flasher page.
+ * no device session.
  */
 export function SerialMonitor() {
   if (!("serial" in navigator) || !window.isSecureContext) {
@@ -76,7 +76,7 @@ function Monitor() {
           ))}
         </select>
         {state === "closed" ? (
-          <Button small disabled={flashing} title={flashing ? "The Flasher is using the serial port" : "Choose a USB serial port and show its output"} onClick={() => void open()}>
+          <Button small disabled={flashing} title={flashing ? "The installer is using the serial port" : "Choose a USB serial port and show its output"} onClick={() => void open()}>
             Open
           </Button>
         ) : (
@@ -110,7 +110,7 @@ function Monitor() {
       <div class="dock-status">
         <span role="status">{stateText(state, serial.baudRate.value)}</span>
         <span title="The monitor never writes to the port"><Badge>read-only</Badge></span>
-        {flashing && <span class="warn">The Flasher is using the serial port</span>}
+        {flashing && <span class="warn">The installer is using the serial port</span>}
         {notice && <span class="warn" role="alert">{notice}</span>}
         <span>{view.received} bytes received</span>
         {view.dropped > 0 && <span class="warn">{view.dropped} bytes dropped from the buffer</span>}

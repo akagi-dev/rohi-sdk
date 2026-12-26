@@ -56,7 +56,7 @@ export function fakeRelease(images: Uint8Array<ArrayBuffer>[], options: { commit
   const requests: string[] = [];
   const fetch = async (input: RequestInfo | URL): Promise<Response> => {
     requests.push(String(input));
-    const body = files[/^\/flasher\/firmware\/nightly\/([^?]+)\?/.exec(String(input))?.[1] ?? ""];
+    const body = files[/^\/firmware\/nightly\/([^?]+)\?/.exec(String(input))?.[1] ?? ""];
     return body == null ? new Response("not found", { status: 404 }) : new Response(body);
   };
   return { fetch, requests, artifacts };

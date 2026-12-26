@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSerialServices, createServices, ServicesProvider, type SerialServices } from "../../app/services";
+import { createServices, ServicesProvider, type Services } from "../../app/services";
 import { FakeFirmware, urbanCatalog } from "../../core/control/fake-firmware";
 import { fakeRelease, fakeRom, image } from "../../core/firmware/testkit";
 import { Firmware } from "./Firmware";
@@ -29,11 +29,13 @@ afterEach(() => {
   connect.mockReset();
 });
 
-const draw = (services: SerialServices) =>
+const disconnected = () => createServices(new FakeFirmware(urbanCatalog()).connector());
+
+const draw = (services: Services) =>
   act(() => render(<ServicesProvider value={services}><Firmware /></ServicesProvider>, root));
 
 /** Draws and waits until the manifest was loaded or found missing. */
-async function show(services: SerialServices = createSerialServices()) {
+async function show(services: Services = disconnected()) {
   await draw(services);
   await vi.waitFor(() => expect(root.textContent).not.toContain("Loading…"));
   return services;
@@ -58,15 +60,16 @@ async function chooseChip(chip: string) {
 }
 
 async function connected() {
-  const services = createServices(new FakeFirmware(urbanCatalog()).connector());
+  const services = disconnected();
   await services.session.connect();
   return services;
 }
 
-describe("without a device session", () => {
-  it("shows the releases and the USB install, and nothing about an installed firmware", async () => {
+describe("with no device connected", () => {
+  it("shows the releases and the USB install", async () => {
     await show();
-    expect(panel("Installed firmware")).toBeNull();
+    expect(panel("Installed firmware")!.textContent).toContain("No device connected");
+    expect(selectNamed("Firmware").disabled).toBe(false);
     expect(root.textContent).not.toContain("Bluetooth session");
     expect(panel("Releases")!.textContent).toContain("commit 7ea7a40312e1, built 2026-12-22");
     expect(panel("Releases")!.querySelector("a")!.href).toBe("https://github.com/akagi-dev/rohi-sdk/actions/runs/1");
@@ -163,11 +166,5 @@ describe("in the workspace", () => {
     await act(() => services.session.disconnect());
     expect(installed.textContent).toContain("STALE");
     expect(root.textContent).not.toContain("its Bluetooth session will drop");
-  });
-
-  it("does not need a device", async () => {
-    await show(createServices(new FakeFirmware(urbanCatalog()).connector()));
-    expect(panel("Installed firmware")!.textContent).toContain("No device connected");
-    expect(selectNamed("Firmware").disabled).toBe(false);
   });
 });

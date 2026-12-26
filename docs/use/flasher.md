@@ -1,11 +1,11 @@
 # Install firmware from the browser
 
-The **ROHI Flasher** installs firmware over USB from a desktop browser, with no tools to install. It is served at
-`/flasher/` of this site and does not need working firmware, Wi-Fi or Bluetooth on the device. The same installer is the
-**Firmware** area of the [Console](console.md), next to the firmware a connected device reports.
+The **Firmware** area of the [Console](console.md), at `/console/#/firmware` of this site, installs firmware over USB from
+a desktop browser, with no tools to install. It does not need working firmware, Wi-Fi or Bluetooth on the device. When a
+device is connected over Bluetooth, the area also shows the firmware it reports.
 
-> **Status: development builds only.** The Flasher installs the unsigned images of the rolling `nightly` pre-release. They
-> are not signed and have **not been verified on hardware** through the Flasher yet. A stable channel and signed images
+> **Status: development builds only.** The installer installs the unsigned images of the rolling `nightly` pre-release. They
+> are not signed and have **not been verified on hardware** through the installer yet. A stable channel and signed images
 > are planned ([#88](https://github.com/akagi-dev/rohi-sdk/issues/88), [#29](https://github.com/akagi-dev/rohi-sdk/issues/29)).
 
 ## What you need
@@ -15,7 +15,7 @@ The **ROHI Flasher** installs firmware over USB from a desktop browser, with no 
 
 ## Install
 
-1. Open the Flasher and choose the **firmware**. The **chip** is offered for that firmware; pick yours.
+1. Open the Firmware area and choose the **firmware**. The **chip** is offered for that firmware; pick yours.
 2. Wait until the page reports the image as verified, tick the consent box and press **Connect and install**.
 3. Select the device in the browser dialog. Keep the cable connected until the page reports completion; the device then restarts.
    If the page says the firmware was written but the device could not be restarted, press its RESET button.
@@ -43,7 +43,7 @@ that restarts the board through a control line of the port.
 
 ## What it checks and what it does not
 
-Before it writes, the Flasher checks that the image matches its release (size and SHA-256), that the image header names the
+Before it writes, the installer checks that the image matches its release (size and SHA-256), that the image header names the
 chip you chose, that the connected chip is that chip, that the device has enough flash, and that Secure Boot, Flash Encryption
 and secure download mode are off. It refuses if any check fails or if the security state cannot be read, and it compares the
 flash contents with the image after writing.
@@ -56,4 +56,4 @@ The image contains the bootloader, the partition table and the application and i
 **replaces the whole layout, including the stored configuration, the device identity and the logs.** There is no option to keep
 them yet. Reinstall with data preservation and migration of older layouts are planned and not available.
 
-For developers: the Flasher is part of the web application in [`web/console`](https://github.com/akagi-dev/rohi-sdk/tree/master/web/console); its README holds the install bundle contract.
+For developers: the installer is part of the web application in [`web/console`](https://github.com/akagi-dev/rohi-sdk/tree/master/web/console); its README holds the install bundle contract.

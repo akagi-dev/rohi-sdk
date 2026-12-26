@@ -171,7 +171,7 @@ export class FirmwareFlow {
 
   /**
    * Installs the verified image. Needs a user gesture, for the port dialog. The serial port goes from the monitor to the
-   * Flasher before the device is opened, and back to the monitor, for the boot log, only after a successful install.
+   * installer before the device is opened, and back to the monitor, for the boot log, only after a successful install.
    */
   async install(): Promise<void> {
     const ready = this._image.peek();

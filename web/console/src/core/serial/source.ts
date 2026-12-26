@@ -10,7 +10,7 @@ const DEFAULT_MAX_BYTES = 4 << 20;
 const RESET_MS = 100;
 const SUPERSEDED = "Closed before the port was open";
 
-/** An `open` that did not fail: `close`, a newer `open` or a hand-over to the Flasher came before the port was open. */
+/** An `open` that did not fail: `close`, a newer `open` or a hand-over to the installer came before the port was open. */
 export class SupersededError extends Error {
   override readonly name = "SupersededError";
 }
@@ -120,7 +120,7 @@ export class SerialLogSource {
 
   /**
    * Opens `port` and starts receiving. A connection that is open or being opened is closed first, so this also switches
-   * the port or the baud rate. Rejects with `PortBusyError` while the Flasher holds the serial side, and with an error
+   * the port or the baud rate. Rejects with `PortBusyError` while the installer holds the serial side, and with an error
    * if `close` or another `open` is called before the port is open: the last call wins.
    */
   async open(port: SerialPort, baudRate: number = DEFAULT_BAUD): Promise<void> {
@@ -210,7 +210,7 @@ export class SerialLogSource {
     const checkStop = () => {
       if (session.stop) throw new SupersededError(session.stop.notice || SUPERSEDED);
     };
-    session.lease = await this.ports.acquire("monitor", () => this.close("Released for the Flasher"));
+    session.lease = await this.ports.acquire("monitor", () => this.close("Released for the installer"));
     checkStop();
     await port.open({ baudRate });
     session.opened = true;

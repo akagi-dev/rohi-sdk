@@ -14,8 +14,7 @@ const csp = (): Plugin => ({
   ],
 });
 
-// One build, two pages of the unified Pages site: /console/ (the workspace) and /flasher/ (the standalone installer).
-// `dist` is copied into the site root, so the shared hashed assets live in /app/.
+// The /console/ page of the unified Pages site. `dist` is copied into the site root, so its hashed assets live in /app/.
 export default defineConfig({
   base: "/",
   plugins: [csp()],
@@ -26,7 +25,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         console: resolve(import.meta.dirname, "console/index.html"),
-        flasher: resolve(import.meta.dirname, "flasher/index.html"),
       },
     },
   },

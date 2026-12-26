@@ -248,8 +248,8 @@ describe("SerialMonitor", () => {
     });
     expect(serial.state.value).toBe("closed");
     expect(button("Open").disabled).toBe(true);
-    expect(status()).toContain("Released for the Flasher");
-    expect(status()).toContain("The Flasher is using the serial port");
+    expect(status()).toContain("Released for the installer");
+    expect(status()).toContain("The installer is using the serial port");
   });
 
   it("scrolls to the end unless auto-scroll is off or the view is paused", async () => {

@@ -26,7 +26,7 @@ jobs:
       - name: Check license header
         run: ./scripts/check-license.sh
 
-  # The web application: the Console workspace (/console/) and the standalone Flasher page (/flasher/)
+  # The web application: the Console workspace (/console/)
   console:
     name: Web Console
     runs-on: ubuntu-latest

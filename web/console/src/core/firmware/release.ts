@@ -29,7 +29,7 @@ export interface ImageInfo {
 }
 
 /** Where the site build stages the nightly images (`scripts/fetch-nightly.mjs`): the same origin, so no CORS. */
-export const NIGHTLY_URL = "/flasher/firmware/nightly/";
+export const NIGHTLY_URL = "/firmware/nightly/";
 
 export const CHIP_LABEL: Record<Chip, string> = { esp32c3: "ESP32-C3", esp32c6: "ESP32-C6" };
 export const FIRMWARE_TITLE: Record<string, string> = {

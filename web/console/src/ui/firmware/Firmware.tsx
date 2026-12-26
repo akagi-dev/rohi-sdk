@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
 import "../../style/firmware.css";
-import { useOptionalSession, useSerialServices, type SerialServices } from "../../app/context";
+import { useServices, type SerialServices } from "../../app/services";
 import { FirmwareFlow, isBuildOf, type FlowState } from "../../core/firmware/flow";
 import { CHIP_LABEL, FIRMWARE_TITLE, type Chip } from "../../core/firmware/release";
 import type { DeviceSession } from "../../core/session/session";
@@ -44,17 +44,18 @@ function statusText(state: FlowState): string {
   }
 }
 
-/** Install firmware over USB. The workspace and the standalone Flasher page show the same; only the workspace knows a device. */
+/** Install firmware over USB, with or without a connected device. */
 export function Firmware() {
-  const flow = flowOf(useSerialServices());
-  const session = useOptionalSession();
+  const services = useServices();
+  const { session } = services;
+  const flow = flowOf(services);
   useEffect(() => void flow.start(), [flow]);
 
   return (
     <>
-      {session && <Installed session={session} commit={flow.manifest.value?.commit} />}
+      <Installed session={session} commit={flow.manifest.value?.commit} />
       <Releases flow={flow} />
-      <UsbInstall flow={flow} bluetooth={session?.live.value ?? false} />
+      <UsbInstall flow={flow} bluetooth={session.live.value} />
       <Panel title="Update over Bluetooth">
         <p>This firmware does not support updates over Bluetooth yet. Use USB.</p>
       </Panel>

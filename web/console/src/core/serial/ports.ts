@@ -51,7 +51,7 @@ export class SerialPorts {
     const holder = this.holder;
     if (holder) {
       if (holder.lease.owner === "flasher" && owner === "monitor") {
-        throw new PortBusyError("The serial port is in use by the Flasher");
+        throw new PortBusyError("The serial port is in use by the installer");
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {

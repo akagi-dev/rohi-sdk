@@ -1,4 +1,4 @@
-// Stages the images of the published `nightly` release for the Flasher (same origin, so no CORS).
+// Stages the images of the published `nightly` release for the installer (same origin, so no CORS).
 //   node scripts/fetch-nightly.mjs <outdir>
 // GitHub release downloads send no CORS headers, so the browser cannot fetch them directly. The site build copies
 // the verified assets instead. A missing or incomplete release stages nothing; a damaged one fails the build.
@@ -8,8 +8,8 @@ import { join, resolve } from "node:path";
 import { parseReleaseManifest, verifyImage } from "../src/core/firmware/release.ts";
 
 const repo = process.env.GITHUB_REPOSITORY || "akagi-dev/rohi-sdk";
-const out = resolve(process.argv[2] ?? "dist/flasher/firmware/nightly");
-const headers = { "user-agent": "rohi-flasher-build", "x-github-api-version": "2022-11-28" };
+const out = resolve(process.argv[2] ?? "dist/firmware/nightly");
+const headers = { "user-agent": "rohi-site-build", "x-github-api-version": "2022-11-28" };
 if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
 
 const api = async (url, accept = "application/vnd.github+json") => {
@@ -21,7 +21,7 @@ const api = async (url, accept = "application/vnd.github+json") => {
 
 const release = await (await api(`https://api.github.com/repos/${repo}/releases/tags/nightly`))?.json();
 if (!release || release.draft || !release.prerelease || !(release.body || "").includes("<!-- nightly-publication:")) {
-  console.warn("No complete nightly release: the Flasher will show no builds");
+  console.warn("No complete nightly release: the installer will show no builds");
   process.exit(0);
 }
 

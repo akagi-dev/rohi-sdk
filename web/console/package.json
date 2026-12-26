@@ -13,7 +13,7 @@
     "test": "vitest run",
     "prebuild": "npm run generate",
     "build": "tsc --noEmit && vite build",
-    "fetch-nightly": "node scripts/fetch-nightly.mjs public/flasher/firmware/nightly"
+    "fetch-nightly": "node scripts/fetch-nightly.mjs public/firmware/nightly"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
