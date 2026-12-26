@@ -120,6 +120,31 @@ describe("downloadStream", () => {
     expect(firmware.openStreams.size).toBe(0);
   });
 
+  it.each([
+    [16n * 1024n * 1024n + 1n, 0n],
+    [2n ** 64n - 1n, 0n],
+    [-1n, 0n],
+    [16n * 1024n * 1024n, 1n],
+  ])("rejects oversized or invalid streams before reading and releases them", async (first, second) => {
+    const { firmware, session, stream } = await start();
+    stream.files[0]!.sizeBytes = first;
+    stream.files[1]!.sizeBytes = second;
+    await expect(downloadStream(session, stream)).rejects.toMatchObject({ code: "too-large" });
+    expect(firmware.requests.filter((r) => r.request.case === "readStream")).toHaveLength(0);
+    expect(firmware.openStreams.size).toBe(0);
+    expect(session.state.value).toBe("ready");
+  });
+
+  it("accepts a stream at the size limit", async () => {
+    const { firmware, session, stream } = await start();
+    stream.files[0]!.sizeBytes = 16n * 1024n * 1024n;
+    stream.files[1]!.sizeBytes = 0n;
+    const stop = new AbortController();
+    stop.abort();
+    await expect(downloadStream(session, stream, undefined, stop.signal)).rejects.toThrow(/stopped/);
+    expect(firmware.openStreams.size).toBe(0);
+  });
+
   it("stops when asked and still closes the stream", async () => {
     const { firmware, session, stream } = await start();
     const stop = new AbortController();

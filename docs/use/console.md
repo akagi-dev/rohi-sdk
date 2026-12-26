@@ -59,6 +59,7 @@ inline confirmation.
 **Actions.** Every action with its access level: *read only*, *changes the device* or *provisions the device*. The form
 comes from the schema. Actions that change or provision the device ask for confirmation and state the effect. Results
 are shown in their declared format: a confirmation, a record, a table of records, a feed page, or files to download.
+Stream downloads are limited to 16 MiB in total; larger results are refused before any file is read.
 
 **Diagnostics.** Per service: health, typed values with units, active issues with severity, code and age.
 

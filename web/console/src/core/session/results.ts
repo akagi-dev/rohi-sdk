@@ -61,6 +61,8 @@ export interface DownloadedFile {
 export const safeFileName = (name: string): boolean =>
   name.length > 0 && name.length <= 64 && !name.startsWith(".") && /^[A-Za-z0-9._-]+$/.test(name);
 
+const MAX_STREAM_BYTES = 16 * 1024 * 1024;
+
 /**
  * Reads every file of a stream in chunks and closes the stream, also when a read fails or `signal` aborts. Each chunk
  * must be the one that was asked for (stream, file, offset) and a file must end exactly at its announced size:
@@ -72,9 +74,16 @@ export async function downloadStream(
   onProgress?: (progress: StreamProgress) => void,
   signal?: AbortSignal,
 ): Promise<DownloadedFile[]> {
-  const total = stream.files.reduce((sum, file) => sum + Number(file.sizeBytes), 0);
   const release = session.hold();
   try {
+    let totalBytes = 0n;
+    for (const file of stream.files) {
+      if (file.sizeBytes < 0n || file.sizeBytes > BigInt(MAX_STREAM_BYTES) - totalBytes) {
+        throw new ControlError(`The stream exceeds the ${MAX_STREAM_BYTES}-byte download limit`, "too-large");
+      }
+      totalBytes += file.sizeBytes;
+    }
+    const total = Number(totalBytes);
     const files: DownloadedFile[] = [];
     let done = 0;
     for (const file of stream.files) {
