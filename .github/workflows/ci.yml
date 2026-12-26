@@ -89,7 +89,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src, rustfmt, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -113,7 +113,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -188,7 +188,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           target: ${{ matrix.target }}
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -253,7 +253,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           target: riscv32imac-unknown-none-elf
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -297,7 +297,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           target: ${{ matrix.target }}
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -345,7 +345,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
         with:
@@ -396,7 +396,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           targets: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
