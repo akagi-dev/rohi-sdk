@@ -33,7 +33,7 @@ rohi action        # the operations the device offers
 | Run device operations | [Actions](desktop/actions.md) |
 | Script all of the above | [Automation](desktop/automation.md) |
 
-The experimental [Console](console.md) offers the same Config, Status and Actions views in the browser, over plain WebSocket only.
+The experimental [Console](console.md) offers the same workflows in the browser over Bluetooth, with a terminal that runs the `rohi` commands.
 
 A shared [mobile application](mobile.md) is planned but not implemented.
 

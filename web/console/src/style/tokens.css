@@ -1,0 +1,17 @@
+:root {
+  --bg: #0b0b12;
+  --fg: #c8c8d0;
+  --dim: #7c7c8c;
+  --hi: #ffffff;
+  --accent: #55ffff;
+  --bar: #0000aa;
+  --warn: #ffff55;
+  --err: #ff5555;
+  --ok: #55ff55;
+  --line: #2a2a38;
+  color-scheme: dark;
+  scrollbar-color: var(--dim) var(--bg);
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 16px;
+}
+@media (max-width: 40rem) { :root { font-size: 15px; } }

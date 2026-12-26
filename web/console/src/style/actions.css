@@ -1,0 +1,4 @@
+.action-feed { max-height: 24rem; overflow: auto; padding: .25rem 1ch; border: 1px solid var(--dim); font-size: .85rem; }
+.action-list { gap: 1rem; }
+/* On one column the selected action stays in reach under a long list. */
+@media (max-width: 40rem) { .action-list { max-height: 14rem; overflow: auto; } }

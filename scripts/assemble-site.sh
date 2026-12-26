@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
 # Assembles the unified Pages site from the built parts. Usage: scripts/assemble-site.sh OUT_DIR
 #   docs/book         -> OUT/docs/      (mdbook build docs)
-#   web/flasher/dist  -> OUT/flasher/   (npm run build in web/flasher)
-#   web/console/dist  -> OUT/console/   (npm run build in web/console)
+#   web/console/dist  -> OUT/           (npm run build in web/console: console/, flasher/ and their shared app/ assets)
 #   web/site          -> OUT/           (landing page, 404, shared assets)
 set -euo pipefail
 
 out="${1:?usage: assemble-site.sh OUT_DIR}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
-for part in docs/book web/flasher/dist web/console/dist web/site; do
+for part in docs/book web/console/dist/console web/console/dist/flasher web/site; do
   [ -d "$root/$part" ] || { echo "missing $part: build it first" >&2; exit 1; }
 done
 
 rm -rf "$out"
 mkdir -p "$out/assets"
 cp -r "$root/docs/book/." "$out/docs/"
-mkdir -p "$out/flasher" "$out/console"
-cp -r "$root/web/flasher/dist/." "$out/flasher/"
-cp -r "$root/web/console/dist/." "$out/console/"
+cp -r "$root/web/console/dist/." "$out/"
 cp -r "$root/web/site/." "$out/"
 cp "$root/docs/images/robo-hw-logo-white.png" "$out/assets/logo.png"
 

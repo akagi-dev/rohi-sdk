@@ -1,0 +1,5 @@
+/* The Firmware area and the standalone Flasher page. */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem 3ch; }
+.steps b { color: var(--accent); }
+.help summary { cursor: pointer; }
+.help ul { margin: .5rem 0 0; padding-left: 3ch; color: var(--dim); }

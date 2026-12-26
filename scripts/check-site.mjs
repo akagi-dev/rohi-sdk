@@ -54,11 +54,13 @@ function lookup(path) {
 }
 
 const external = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
-const SELF = { "/flasher/": "/flasher/", "/console/": "/console/" };
+// The two pages of the web application (web/console) share one set of hashed assets.
+const APPS = ["/flasher/", "/console/"];
+const APP_ASSETS = "/app/";
 
 for (const page of pages) {
   const html = read(page);
-  const prefix = Object.keys(SELF).find((p) => page.startsWith(p));
+  const app = APPS.some((p) => page.startsWith(p));
   for (const { name, value } of attrs(html)) {
     if (value === "" || value.startsWith("#") || external.test(value)) continue;
     const [target, fragment] = value.split("#");
@@ -70,9 +72,9 @@ for (const page of pages) {
       continue;
     }
     if (fragment && found.endsWith(".html") && !idsOf(found).has(fragment)) fail(`${page}: ${value} has no anchor #${fragment}`);
-    // An application must load its scripts and styles through its own base.
-    if (prefix && path.startsWith("/") && /\.(js|css)$/.test(path) && !path.startsWith(prefix)) {
-      fail(`${page}: asset ${value} is outside ${prefix}`);
+    // The application loads its scripts and styles from its own asset directory only.
+    if (app && /\.(js|css)$/.test(path) && !url.startsWith(APP_ASSETS)) {
+      fail(`${page}: asset ${value} is outside ${APP_ASSETS}`);
     }
   }
 }
@@ -100,7 +102,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const get = (path, init) => fetch(base + path, { redirect: "manual", ...init });
 
 // Direct links and refreshes: every route answers by itself, and so does every asset it loads.
-const routes = [["/", "ROHI"], ["/flasher/", "Install ROHI firmware"], ["/console/", "Control a ROHI device"], ["/docs/", "ROHI SDK"]];
+const routes = [["/", "ROHI"], ["/flasher/", "ROHI Firmware Installer"], ["/console/", "ROHI Console"], ["/docs/", "ROHI SDK"]];
 for (const [route, text] of routes) {
   for (const attempt of ["first load", "refresh"]) {
     const res = await get(route);
@@ -119,6 +121,14 @@ for (const app of ["/", "/flasher/", "/console/", "/docs/"]) {
     const res = await get(value.startsWith("/") ? value : posix.join(app, value));
     if (res.status !== 200) fail(`${app}: asset ${value} answered ${res.status}`);
   }
+}
+// The Flasher must work with no Bluetooth and no running firmware: what its page loads at start holds neither the
+// control transport (the UUID of the BLE control service) nor the installer library, which is fetched on install.
+for (const value of assetsOf(await (await get("/flasher/")).text())) {
+  if (!/\.js$/.test(value)) continue;
+  const script = await (await get(value)).text();
+  if (script.includes("726f6869-0001-4d00-8000-636f6e74726f")) fail(`/flasher/: ${value} carries the Bluetooth control transport`);
+  if (/ESP_FLASH_BEGIN|Detecting chip type/.test(script)) fail(`/flasher/: ${value} carries the installer library, which must load on demand`);
 }
 const missing = await get("/no/such/page.html");
 if (missing.status !== 404 || !(await missing.text()).includes("Page not found")) fail("a missing path does not show the 404 page");

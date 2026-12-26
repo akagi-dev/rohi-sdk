@@ -1,0 +1,14 @@
+/* The Logs and Serial tabs of the dock. */
+.dock-tools { flex: none; gap: .25rem 1ch; font-size: .85rem; }
+.dock-tools select, .dock-tools input { width: auto; max-width: 100%; padding: .1rem .5ch; }
+.dock-tools input[type="search"] { flex: 1 1 14ch; max-width: 32ch; }
+.dock-status { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 2ch; font-size: .8rem; color: var(--dim); overflow-wrap: anywhere; }
+
+.log-row { display: grid; grid-template-columns: 12ch 6ch minmax(0, 24ch) minmax(0, 1fr); gap: 0 1ch; }
+.log-marker { color: var(--warn); border-block: 1px dashed var(--warn); margin: .15rem 0; }
+.serial-line { min-height: 1.5em; }
+
+@media (max-width: 40rem) {
+  .log-row { grid-template-columns: max-content max-content minmax(0, 1fr); }
+  .log-message { grid-column: 1 / -1; padding-left: 2ch; }
+}

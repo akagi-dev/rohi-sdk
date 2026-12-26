@@ -143,8 +143,8 @@ Origin checks limit browser cross-site access; **Origin is not authentication**,
 
 An HTTPS page cannot normally connect to `ws://` because browsers block mixed content. Use a WSS reverse proxy or
 trusted WSS endpoint, or an explicitly compatible local HTTP deployment. The device itself does not provide TLS.
-The [Console](../use/console.md) is a static browser client of this kind: it supports the plain WebSocket protocol only and has no
-secure channel yet, so direct secure browser-to-device control is **not** available and not production-ready.
+No browser client of the WebSocket endpoint is shipped: the [Console](../use/console.md) controls a device over Bluetooth
+only, so direct secure browser-to-device control is **not** available.
 Browser WebCrypto does **not** supply XChaCha20-Poly1305: a secure browser client needs a compatible audited library
 implementing the existing protocol, not a substitute cipher or an invented WebCrypto handshake. Refer to the
 [`secure.rs` definition](https://github.com/akagi-dev/rohi-sdk/blob/master/crates/control-ws/src/secure.rs) for exact

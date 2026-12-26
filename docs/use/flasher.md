@@ -1,7 +1,8 @@
 # Install firmware from the browser
 
 The **ROHI Flasher** installs firmware over USB from a desktop browser, with no tools to install. It is served at
-`/flasher/` of this site and does not need working firmware, Wi-Fi or Bluetooth on the device.
+`/flasher/` of this site and does not need working firmware, Wi-Fi or Bluetooth on the device. The same installer is the
+**Firmware** area of the [Console](console.md), next to the firmware a connected device reports.
 
 > **Status: development builds only.** The Flasher installs the unsigned images of the rolling `nightly` pre-release. They
 > are not signed and have **not been verified on hardware** through the Flasher yet. A stable channel and signed images
@@ -17,22 +18,26 @@ The **ROHI Flasher** installs firmware over USB from a desktop browser, with no 
 1. Open the Flasher and choose the **firmware**. The **chip** is offered for that firmware; pick yours.
 2. Wait until the page reports the image as verified, tick the consent box and press **Connect and install**.
 3. Select the device in the browser dialog. Keep the cable connected until the page reports completion; the device then restarts.
+   If the page says the firmware was written but the device could not be restarted, press its RESET button.
+
+If the firmware cannot be loaded, press **Retry**: the page reads the published release again.
 
 If the device is not listed, hold the BOOT button while plugging it in (or while pressing RESET) to enter download mode,
 and close other programs that use the serial port. On Linux your user must be in the `dialout` group.
 
 ## Serial log
 
-The footer of the page holds a collapsible **Serial** dock: click its title bar to expand or collapse it. It shows the
-device log read-only over the same USB cable (the firmware prints its log to the chip's USB serial port, 115200 baud).
+The **Serial** tab of the dock at the bottom of the page shows what the device prints on its USB serial port. It is the
+[Serial Monitor of the Console](console.md#logs-and-serial): read-only, raw, with pause, export and a **Reset** button
+that restarts the board through a control line of the port.
 
 - After an install it attaches by itself and restarts the device, so you see the boot log of the new firmware.
 - Otherwise press **Open**, choose the port, then **Reset** to restart the device and see its boot log. Opening the port
   releases the DTR and RTS lines so the device keeps running.
-- Collapsing the dock keeps the connection and the log. The page keeps the newest 1000 lines, never uploads them, and
-  **Clear** empties the view. There is no input: the firmware has no serial shell.
-- Close the dock's connection before installing, because only one program can use the port. If the device is not listed,
-  see the tips above.
+- Collapsing the dock keeps the connection and the output. Nothing is uploaded. There is no input: the firmware has no
+  serial shell.
+- Only one program can use the port. Starting an install closes the monitor by itself and gives the port back
+  afterwards.
 
 > Reset and auto-attach are not yet verified on real ESP32-C3/C6 boards.
 
@@ -51,4 +56,4 @@ The image contains the bootloader, the partition table and the application and i
 **replaces the whole layout, including the stored configuration, the device identity and the logs.** There is no option to keep
 them yet. Reinstall with data preservation and migration of older layouts are planned and not available.
 
-For developers: the application source and its contract are in [`web/flasher`](https://github.com/akagi-dev/rohi-sdk/tree/master/web/flasher).
+For developers: the Flasher is part of the web application in [`web/console`](https://github.com/akagi-dev/rohi-sdk/tree/master/web/console); its README holds the install bundle contract.

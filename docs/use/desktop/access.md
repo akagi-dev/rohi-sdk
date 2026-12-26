@@ -118,5 +118,5 @@ sets the access mode for one run (open is plaintext, loopback only).
 The CLI uses `ws://` and sends no `Origin`; a browser needs an explicitly allowed exact origin. The host accepts repeatable
 `--ws-origin` options and an ESP build accepts a single `ROHI_WS_ORIGIN`. Neither Origin nor CORS authenticates a client.
 HTTPS pages normally cannot use `ws://`: deploy a WSS reverse proxy/trusted endpoint or an explicitly compatible local
-HTTP setup. The experimental [Console](../console.md) is such a browser client. See [Browser access](../../build/control-protocol.md#browser-access) for deployment and cryptographic
+HTTP setup. The [Console](../console.md) does not use WebSocket: it controls a device over Bluetooth. See [Browser access](../../build/control-protocol.md#browser-access) for deployment and cryptographic
 requirements; ordinary browser WebCrypto alone cannot implement the XChaCha20-Poly1305 channel.

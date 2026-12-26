@@ -1,0 +1,10 @@
+/* The Dashboard and Tools > Diagnostics. */
+.overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 48ch), 1fr)); gap: 1rem; }
+.overview .panel { align-content: start; }
+.list-none { padding: .15rem 1ch; }
+
+@media (max-width: 40rem) {
+  .overview .kv { grid-template-columns: max-content minmax(0, 1fr); }
+  .overview .kv dd { margin-bottom: 0; }
+  .overview .table th, .overview .table td { padding-inline: .5ch; }
+}
