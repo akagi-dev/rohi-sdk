@@ -64,6 +64,10 @@ describe("layout", () => {
     const noMd5 = t.slice();
     noMd5[manifest().partitions.length * 32] = 0xff;
     expect(code(() => parsePartitionTable(noMd5))).toBe("device-unsupported");
+    const partiallyErased = new Uint8Array(0x1000).fill(0xff);
+    partiallyErased[0xfff] = 0;
+    expect(code(() => parsePartitionTable(partiallyErased))).toBe("device-unsupported");
+    expect(code(() => parsePartitionTable(new Uint8Array(0xfff).fill(0xff)))).toBe("device-unsupported");
   });
 });
 
