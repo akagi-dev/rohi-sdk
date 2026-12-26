@@ -1,0 +1,21 @@
+*, ::before, ::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.5; }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+a:hover, a:focus-visible { background: var(--accent); color: var(--bg); text-decoration: none; }
+:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+
+h1, h2, h3 { margin: 0; font-size: 1rem; color: var(--hi); text-transform: uppercase; }
+h1::before { content: ">\00a0"; color: var(--accent); }
+h3 { font-size: .9rem; }
+p, pre { margin: 0; }
+code, pre { font: inherit; }
+code { color: var(--accent); }
+small { font-size: .85rem; }
+
+.dim { color: var(--dim); }
+.hi { color: var(--hi); }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.error { color: var(--err); }
+.mono-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }

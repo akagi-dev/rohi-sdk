@@ -6,6 +6,8 @@ src = "."
 
 [output.html]
 git-repository-url = "https://github.com/akagi-dev/rohi-sdk"
+site-url = "/docs/"
+additional-js = ["theme/home-link.js"]
 
 [rust]
 edition = "2021"

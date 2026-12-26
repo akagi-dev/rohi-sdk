@@ -26,6 +26,48 @@ jobs:
       - name: Check license header
         run: ./scripts/check-license.sh
 
+  # The web application: the Console workspace (/console/) and the standalone Flasher page (/flasher/)
+  console:
+    name: Web Console
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/console
+    steps:
+      - name: Checkout the source code
+        uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  # The unified Pages site as the deployment workflow assembles it, minus the nightly firmware images
+  site:
+    name: Pages site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the source code
+        uses: actions/checkout@v5
+      - name: Setup mdBook
+        uses: peaceiris/actions-mdbook@v2
+        with:
+          mdbook-version: '0.5.4'
+      - run: mdbook build docs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web/console
+      - run: scripts/assemble-site.sh site
+      - run: node scripts/check-site.mjs site
+
   checks:
     name: Checks
     runs-on: ubuntu-latest
@@ -47,7 +89,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src, rustfmt, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -71,7 +113,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -131,8 +173,12 @@ jobs:
         include:
           - chip: esp32c3
             target: riscv32imc-unknown-none-elf
+            check: check-urban-c3
+            build: build-urban-c3
           - chip: esp32c6
             target: riscv32imac-unknown-none-elf
+            check: check-urban
+            build: build-urban
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -142,14 +188,14 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           target: ${{ matrix.target }}
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.chip }}
       - name: Check
-        run: cargo check-${{ matrix.chip }}
+        run: cargo ${{ matrix.check }}
       - name: Check Insight
         if: matrix.chip == 'esp32c6'
         run: |
@@ -167,7 +213,7 @@ jobs:
       - name: Clippy examples
         run: cargo clippy -p rohi-examples --no-default-features --features ${{ matrix.chip }} --target ${{ matrix.target }} -- -D warnings
       - name: Build
-        run: cargo build-${{ matrix.chip }}
+        run: cargo ${{ matrix.build }}
       - name: Build Insight
         if: matrix.chip == 'esp32c6'
         run: |
@@ -207,7 +253,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           target: riscv32imac-unknown-none-elf
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -251,7 +297,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           target: ${{ matrix.target }}
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
@@ -299,7 +345,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
         with:
@@ -350,7 +396,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           targets: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           components: rust-src
       - name: Enable caching
         uses: Swatinem/rust-cache@v2

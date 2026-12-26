@@ -163,7 +163,7 @@
 //! - **Cancellation:** [`Logging::run`] is meant to run for the life of the device;
 //!   storage calls are not cancel safe in the middle of a write.
 //! - **Targets:** host-tested; the Altruist Urban firmware builds for both chips;
-//!   hardware verification: not verified ([support matrix](https://rohi.akagi.dev/support/overview.html)).
+//!   hardware verification: not verified ([support matrix](https://rohi.akagi.dev/docs/support/overview.html)).
 
 mod clock;
 mod config;

@@ -210,8 +210,8 @@
 //! rollover, implausible time, network loss and recovery). The firmware
 //! builds for ESP32 targets in CI, but time synchronization over Wi-Fi is
 //! **not verified on hardware**; see the [support
-//! matrix](https://rohi.akagi.dev/support/matrix.html) and [hardware testing
-//! status](https://rohi.akagi.dev/validation/hardware-testing.html).
+//! matrix](https://rohi.akagi.dev/docs/support/matrix.html) and [hardware testing
+//! status](https://rohi.akagi.dev/docs/validation/hardware-testing.html).
 
 #[cfg(test)]
 extern crate std;

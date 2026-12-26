@@ -29,14 +29,16 @@ if [[ $cmd == report ]]; then
 fi
 
 chip="${1:?chip}"; out="${2:?out-dir}"; shift 2
-# Keep in sync with the build-<chip> aliases in .cargo/config.toml.
+# Keep in sync with the Urban build aliases in .cargo/config.toml.
 case $chip in
-    esp32c3) triple=riscv32imc-unknown-none-elf; profile=firmware; flag="--profile firmware" ;;
-    esp32c6) triple=riscv32imac-unknown-none-elf; profile=release; flag="--release" ;;
+    esp32c3) triple=riscv32imc-unknown-none-elf; alias=build-urban-c3 ;;
+    esp32c6) triple=riscv32imac-unknown-none-elf; alias=build-urban ;;
     *) echo "unknown chip: $chip" >&2; exit 2 ;;
 esac
-grep -q "^build-$chip = .*$flag " "$root/.cargo/config.toml" \
-    || { echo "the build-$chip alias no longer uses '$flag'; update scripts/memcheck.sh" >&2; exit 2; }
+profile=firmware
+flag="--profile $profile"
+grep -q "^$alias = .*$flag " .cargo/config.toml \
+    || { echo "the $alias alias no longer uses '$flag'; update scripts/memcheck.sh" >&2; exit 2; }
 mkdir -p "$out/$chip"
 elf="target/$triple/$profile/altruist-urban-firmware"
 flags="-C force-frame-pointers"
@@ -44,9 +46,9 @@ analysis_flags="$flags -Z emit-stack-sizes"
 
 case $cmd in
     images)
-        cargo "build-$chip"
+        cargo "$alias"
         cp "$elf" "$out/$chip/firmware.elf"
-        RUSTC_BOOTSTRAP=1 RUSTFLAGS="$analysis_flags" CARGO_TARGET_DIR="$out/$chip/analysis-target" cargo "build-$chip"
+        RUSTC_BOOTSTRAP=1 RUSTFLAGS="$analysis_flags" CARGO_TARGET_DIR="$out/$chip/analysis-target" cargo "$alias"
         cp "$out/$chip/analysis-target/$triple/$profile/altruist-urban-firmware" "$out/$chip/analysis.elf"
         rm -rf "$out/$chip/analysis-target"
         ;;

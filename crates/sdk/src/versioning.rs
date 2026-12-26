@@ -47,4 +47,4 @@
 //!   the rustdoc of the owning crate and, for the persistent ABI, the
 //!   rules of this module and the `rohi-config` rustdoc
 //!   (see the
-//!   [documentation policy](https://rohi.akagi.dev/contributing/docs-style.html)).
+//!   [documentation policy](https://rohi.akagi.dev/docs/contributing/docs-style.html)).

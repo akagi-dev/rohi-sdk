@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rohi.akagi.dev/flasher/schema/install-manifest.schema.json",
+  "title": "ROHI USB install manifest v1",
+  "description": "Structural schema only. The authoritative checks (alignment, overlaps, bounds, chip constants, file name prefix) are in src/core/manifest.ts and are exercised by the shared cases in fixtures/invalid-cases.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "release", "target", "bootloader", "partitions", "components", "firmware", "preserve", "erase"],
+  "properties": {
+    "format": { "const": "rohi-install-manifest" },
+    "version": { "const": 1 },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "tag", "commit", "built_at"],
+      "properties": {
+        "channel": { "enum": ["stable", "nightly"] },
+        "tag": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "built_at": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["product", "chip", "flash_size", "layout_version"],
+      "properties": {
+        "product": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+        "chip": { "enum": ["esp32c3", "esp32c6"] },
+        "flash_size": { "type": "integer", "minimum": 1048576, "maximum": 16777216 },
+        "layout_version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "bootloader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "ota_rollback"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "ota_rollback": { "const": true }
+      }
+    },
+    "partitions": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/partition" } },
+    "components": { "type": "array", "minItems": 3, "maxItems": 8, "items": { "$ref": "#/$defs/component" } },
+    "firmware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component", "signature"],
+      "properties": {
+        "component": { "const": "app" },
+        "signature": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "sha256"],
+          "properties": {
+            "file": { "$ref": "#/$defs/file" },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          }
+        }
+      }
+    },
+    "preserve": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/name" } },
+    "erase": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/name" } },
+    "legacy_layouts": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "partitions"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+          "partitions": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/partition" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,15}$" },
+    "file": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{0,95}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "partition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "subtype", "offset", "size"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "type": { "enum": ["app", "data"] },
+        "subtype": { "type": "string", "pattern": "^[a-z0-9_]{1,16}$" },
+        "offset": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 4096 }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "file", "size", "sha256", "offset"],
+      "properties": {
+        "role": { "enum": ["bootloader", "partition-table", "otadata", "app"] },
+        "file": { "$ref": "#/$defs/file" },
+        "size": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "offset": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

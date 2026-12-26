@@ -86,7 +86,7 @@
 //! and the two platforms exclude each other at build time. It simulates logic,
 //! not hardware: CPU timing, RF, electrical bus behaviour and DMA remain
 //! hardware-validation concerns. See
-//! [Run Altruist Urban on std](https://rohi.akagi.dev/guides/altruist-urban-std.html).
+//! [Run Altruist Urban on std](https://rohi.akagi.dev/docs/guides/altruist-urban-std.html).
 //!
 //! # Rules that keep this picture true
 //!
@@ -106,7 +106,7 @@
 //!    [`rohi-connectivity`](../../rohi_connectivity/index.html) owns
 //!    `ConnectivityConfig`. A section type lives next to the code that
 //!    interprets it, and the firmware only wires the section to its runtime.
-//!    See [Add a ConfigSection](https://rohi.akagi.dev/guides/add-config-section.html).
+//!    See [Add a ConfigSection](https://rohi.akagi.dev/docs/guides/add-config-section.html).
 //! 3. **Stateful services have one owner task** and are reached through
 //!    bounded handles: see [`ownership`](crate::ownership).
 //! 4. **Platform types never cross a portable API.** Vendor types and errors

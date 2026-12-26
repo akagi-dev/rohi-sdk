@@ -1,0 +1,17 @@
+/* Tools > Configuration. */
+.config-list a { flex-wrap: wrap; gap: 0 1ch; }
+.config-tags { gap: .25rem 1ch; }
+.config-value { overflow-wrap: anywhere; min-width: 14ch; }
+.config-change { min-width: 30ch; }
+.config-change > * + * { margin-top: .25rem; }
+.config-change small { display: block; }
+
+/* A row becomes a block, before its editor would scroll out of sight. */
+@media (max-width: 64rem) {
+  .table:has(.config-change), .table:has(.config-change) :is(tbody, tr, th, td) { display: block; }
+  .table:has(.config-change) thead { display: none; }
+  .table:has(.config-change) tr { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  .table:has(.config-change) :is(th, td) { border-bottom: 0; }
+  .config-type::before { content: "Type: "; color: var(--dim); }
+  .config-value::before { content: "Now: "; color: var(--dim); }
+}

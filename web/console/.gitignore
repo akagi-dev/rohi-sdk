@@ -1,0 +1,4 @@
+node_modules/
+dist/
+src/gen/
+public/flasher/firmware/

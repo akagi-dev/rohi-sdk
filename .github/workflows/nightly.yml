@@ -40,14 +40,14 @@ jobs:
         include:
           - firmware: altruist-urban
             chip: esp32c3
-            build: build-esp32c3
+            build: build-urban-c3
             target: riscv32imc-unknown-none-elf
             profile: firmware
             flash: 4mb
             partitions: firmwares/altruist-urban/partitions-esp32c3.csv
           - firmware: altruist-urban
             chip: esp32c6
-            build: build-esp32c6
+            build: build-urban
             target: riscv32imac-unknown-none-elf
             profile: firmware
             flash: 8mb
@@ -68,7 +68,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1 
           target: ${{ matrix.target }}
           components: rust-src
       - uses: Swatinem/rust-cache@v2

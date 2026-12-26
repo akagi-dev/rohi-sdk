@@ -60,7 +60,12 @@ fn ip() -> Ip {
 
 /// The server: waits for the whole request, answers with `response` and
 /// returns what it received.
-async fn server(ip: &Ip, port: u16, expected: usize, response: &[u8]) -> std::vec::Vec<u8> {
+async fn server<const BUF: usize>(
+    ip: &FakeIp<2, BUF>,
+    port: u16,
+    expected: usize,
+    response: &[u8],
+) -> std::vec::Vec<u8> {
     let remote = SocketAddr::new(SERVER, port);
     let mut received = std::vec::Vec::new();
     while received.len() < expected {
@@ -128,6 +133,29 @@ fn accepted_frame_is_sent_byte_for_byte_and_acknowledged() {
     );
     assert_eq!(result, Ok(ACCEPTED));
     assert_eq!(ip.open_connections(), 0, "the connection slot is released");
+}
+
+#[test]
+fn packet_larger_than_tcp_buffer_is_sent_in_full() {
+    let ip = FakeIp::<2, 512>::new();
+    ip.set_ready(true);
+    ip.add_host(HOST, SERVER);
+    let endpoint = endpoint(80);
+    let packet = [0x5a; 920];
+    let head = request_head(endpoint, packet.len(), None).unwrap();
+    let mut transport = HttpTransport::new(NetworkHandle::new(&ip), NeverDelay);
+    let (result, received) = block_on(join(
+        transport.deliver(&uri_of(endpoint), &packet),
+        server(
+            &ip,
+            endpoint.port,
+            head.len() + packet.len(),
+            b"HTTP/1.1 202 Accepted\r\n\r\n",
+        ),
+    ));
+    assert_eq!(result, Ok(ACCEPTED));
+    assert_eq!(&received[..head.len()], head.as_bytes());
+    assert_eq!(&received[head.len()..], &packet);
 }
 
 #[test]

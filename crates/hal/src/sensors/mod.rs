@@ -20,14 +20,14 @@
 //! The Altruist Urban firmware (ESP32-C3 and ESP32-C6) runs the BMx280,
 //! SCD4x, SDS011 and microphone drivers.
 //! Which sensors are present on which board and what is verified is in the
-//! support matrix, <https://rohi.akagi.dev/support/overview.html>; as of its
+//! support matrix, <https://rohi.akagi.dev/docs/support/overview.html>; as of its
 //! last review no driver is recorded as verified on hardware. Each driver is
 //! hardware independent (`embedded-hal-async`, `embedded-io-async`),
 //! unit tested on a host, implements
 //! [`SensorDriver`](crate::runtime::SensorDriver) and publishes typed
 //! observations; lifecycle, timing and events are described in
 //! [`runtime`](crate::runtime). Adding a driver:
-//! <https://rohi.akagi.dev/guides/add-sensor.html>.
+//! <https://rohi.akagi.dev/docs/guides/add-sensor.html>.
 //!
 //! | Sensor | Module | Bus | Cadence | Notes |
 //! |--------|--------|-----|---------|-------|

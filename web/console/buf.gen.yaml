@@ -1,0 +1,7 @@
+version: v2
+inputs:
+  - directory: ../../crates/control-proto
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    opt: target=ts

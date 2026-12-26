@@ -255,7 +255,7 @@
 //! rohi-identity`). The firmware builds for ESP32 targets in CI, but the
 //! hardware procedure below has **no recorded results**: identity is
 //! *not verified on hardware* (see the [support
-//! matrix](https://rohi.akagi.dev/support/matrix.html)).
+//! matrix](https://rohi.akagi.dev/docs/support/matrix.html)).
 //!
 //! Procedure for Altruist Urban hardware:
 //!

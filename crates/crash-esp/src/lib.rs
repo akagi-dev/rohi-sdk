@@ -144,7 +144,7 @@
 //!   exception shows the faulting address in the message (`mepc`), not in the
 //!   backtrace.
 //! - **Targets:** target-built for both chips (CI builds the firmware); hardware
-//!   verification: not verified ([support matrix](https://rohi.akagi.dev/support/overview.html)).
+//!   verification: not verified ([support matrix](https://rohi.akagi.dev/docs/support/overview.html)).
 
 #[cfg(all(feature = "esp32c3", feature = "esp32c6"))]
 compile_error!(

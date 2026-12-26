@@ -172,7 +172,7 @@
 //!   ABI, documented in
 //!   [`rohi-config`](https://docs.rs/rohi-config);
 //!   the step by step recipe is the
-//!   [add a ConfigSection guide](https://rohi.akagi.dev/guides/add-config-section.html).
+//!   [add a ConfigSection guide](https://rohi.akagi.dev/docs/guides/add-config-section.html).
 //!
 //! [`rohi_config::ConfigStore`]: ../rohi_config/struct.ConfigStore.html
 //! [`rohi_config::materialize`]: ../rohi_config/fn.materialize.html

@@ -77,18 +77,18 @@ pub const UDP_BUFFER: usize = 128;
 /// Receive buffer of one TCP connection, in bytes.
 ///
 /// - Consumer: each TCP connection, see [`TCP_CONNECTIONS`].
-/// - Why: the `embassy-net` default; enough for small request/response
-///   exchanges. Revisit when a TLS or HTTP layer is added.
+/// - Why: both connections share the static RAM budget; larger messages are
+///   streamed across multiple reads. Smaller buffers may reduce throughput.
 /// - Exhausted: the peer is flow-controlled (TCP window), nothing is lost.
 /// - Measured: not measured.
-pub const TCP_RX_BUFFER: usize = 1024;
+pub const TCP_RX_BUFFER: usize = 512;
 
 /// Transmit buffer of one TCP connection, in bytes.
 ///
 /// - Consumer and why: as [`TCP_RX_BUFFER`].
 /// - Exhausted: writes wait until the peer acknowledged data.
 /// - Measured: not measured.
-pub const TCP_TX_BUFFER: usize = 1024;
+pub const TCP_TX_BUFFER: usize = 512;
 
 /// Socket slots of the IP stack.
 ///

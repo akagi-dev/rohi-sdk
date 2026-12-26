@@ -1,0 +1,54 @@
+/* The workspace: title bar, connection bar, menu bar, the work area and the dock under it. */
+#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+
+.titlebar { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .25rem 1ch; background: var(--bar); color: var(--hi); font-weight: 700; }
+.titlebar nav { display: flex; gap: 2ch; flex-wrap: wrap; }
+.titlebar nav a { color: var(--hi); text-decoration: none; }
+.titlebar nav a:hover, .titlebar nav a:focus-visible { background: var(--hi); color: var(--bar); }
+
+.connection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 2ch; padding: .25rem 1ch; border-bottom: 1px solid var(--dim); }
+.connection-device { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1ch; min-width: 0; }
+.connection-device > span { min-width: 0; overflow-wrap: anywhere; }
+.connection-build { overflow-wrap: anywhere; font-size: .85rem; }
+.connection-problem { flex-basis: 100%; }
+
+.menubar { display: flex; flex-wrap: wrap; gap: 0 1ch; padding: 0 1ch; border-bottom: 3px double var(--fg); }
+.menubar a { padding: .25rem 1ch; color: var(--fg); text-decoration: none; text-transform: uppercase; }
+.menubar a[aria-current="page"] { background: var(--fg); color: var(--bg); font-weight: 700; }
+.menubar a:hover, .menubar a:focus-visible { background: var(--hi); color: var(--bg); }
+
+.workspace { width: 100%; max-width: 120ch; margin: 0 auto; padding: 1rem 1ch 2rem; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.split { display: grid; grid-template-columns: minmax(18ch, 28ch) minmax(0, 1fr); gap: 1rem 2ch; align-items: start; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.list a > :first-child, .list button > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.list a, .list button { display: flex; justify-content: space-between; gap: 1ch; width: 100%; padding: .15rem 1ch; font: inherit; text-align: left; color: var(--fg); background: transparent; border: 0; text-decoration: none; cursor: pointer; }
+.list [aria-current="true"] { background: var(--fg); color: var(--bg); }
+.list a:hover, .list a:focus-visible, .list button:hover, .list button:focus-visible { background: var(--hi); color: var(--bg); }
+.list [aria-current="true"] .badge, .list a:hover .badge, .list a:focus-visible .badge, .list button:hover .badge, .list button:focus-visible .badge { color: inherit; }
+
+/* The dock takes its height from the window, the work area scrolls in what is left. */
+.dock { flex: none; display: flex; flex-direction: column; background: var(--bg); border-top: 3px double var(--fg); }
+.dock-bar { display: flex; align-items: center; gap: 2ch; padding: 0 1ch; }
+.dock-bar .tabs { flex: 1; border-bottom: 0; }
+.dock-toggle { font: inherit; font-weight: 700; color: var(--hi); background: transparent; border: 0; padding: .25rem 0; cursor: pointer; text-transform: uppercase; white-space: nowrap; }
+.dock-toggle:hover, .dock-toggle:focus-visible { background: var(--hi); color: var(--bg); }
+.dock-grip { height: .5rem; margin-top: -.25rem; cursor: ns-resize; touch-action: none; }
+.dock-grip:hover, .dock-grip:focus-visible { background: var(--accent); }
+/* The bars above and a strip of the page keep their room (about 16rem), whatever height was dragged or stored. */
+.dock-body { height: 18rem; min-height: 8rem; max-height: max(8rem, calc(100vh - 16rem)); max-height: max(8rem, calc(100dvh - 16rem)); border-top: 1px solid var(--dim); }
+.dock-panel { height: 100%; display: flex; flex-direction: column; gap: .5rem; padding: .5rem 1ch; overflow: hidden; }
+.dock-output { flex: 1; min-height: 0; overflow: auto; padding: .25rem 1ch; border: 1px solid var(--dim); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 40rem) {
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .dock-bar { gap: 1ch; }
+}
+/* On a narrow or a short screen (a phone, also on its side) the open dock is a bottom sheet: it covers the page
+   instead of squeezing it to nothing; the collapsed bar keeps its place in the flow. */
+@media (max-width: 40rem), (max-height: 32rem) {
+  .dock.open { position: fixed; inset: auto 0 0 0; z-index: 10; }
+  .dock-body { height: 60vh; max-height: 70vh; max-height: 70dvh; }
+  .scroll { padding-bottom: 2.5rem; }
+}

@@ -538,6 +538,7 @@ fn maximum_payload_and_fragment_count_are_inclusive() {
     }
     frames.extend(masked(0, true, &[]));
     let mut memory = Memory::new(&frames);
+    memory.0.borrow_mut().chunk = 512;
     let output = block_on(async {
         let mut reader = MessageReader::begin(&mut memory, data.len(), None)
             .await
@@ -549,6 +550,15 @@ fn maximum_payload_and_fragment_count_are_inclusive() {
         out
     });
     assert_eq!(output, data);
+}
+
+#[test]
+fn large_binary_response_survives_partial_writes() {
+    let payload = vec![0x5a; 2048];
+    let mut memory = Memory::new(&[]);
+    memory.0.borrow_mut().chunk = 512;
+    block_on(frame::write_binary(&mut memory, &[&payload])).unwrap();
+    assert_eq!(messages(&memory.output()), [(2, payload)]);
 }
 
 struct Key;

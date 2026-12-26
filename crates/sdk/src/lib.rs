@@ -126,8 +126,8 @@
 //! | Host platform | The same application as a host process: simulated sensors, host IP, BLE (BlueZ) and WebSocket control | [`rohi-net-std`](../rohi_net_std/index.html), [`rohi-control-ws`](../rohi_control_ws/index.html), `rohi-sim`, `altruist-urban` (feature `std`) |
 //!
 //! The desktop client is described in the
-//! [desktop application](https://rohi.akagi.dev/use/desktop/index.html) guide
-//! and its [status and diagnostics](https://rohi.akagi.dev/use/desktop/status.html)
+//! [desktop application](https://rohi.akagi.dev/docs/use/desktop/index.html) guide
+//! and its [status and diagnostics](https://rohi.akagi.dev/docs/use/desktop/status.html)
 //! page.
 //!
 //! # Design principles
@@ -262,15 +262,15 @@
 //!
 //! | You are adding... | Put it in | Notes |
 //! |-------------------|-----------|-------|
-//! | A new sensor driver | `rohi-hal` (`sensors/`) | [Add a sensor](https://rohi.akagi.dev/guides/add-sensor.html); a new board only needs wiring in `rohi-hal-esp` |
-//! | Pins or bus setup for a board | `rohi-hal-esp` (`board/`) | [Add a board](https://rohi.akagi.dev/guides/add-board.html) |
-//! | A new persistent configuration section | The crate of the feature that interprets it | [Add a ConfigSection](https://rohi.akagi.dev/guides/add-config-section.html); never in `rohi-config` |
+//! | A new sensor driver | `rohi-hal` (`sensors/`) | [Add a sensor](https://rohi.akagi.dev/docs/guides/add-sensor.html); a new board only needs wiring in `rohi-hal-esp` |
+//! | Pins or bus setup for a board | `rohi-hal-esp` (`board/`) | [Add a board](https://rohi.akagi.dev/docs/guides/add-board.html) |
+//! | A new persistent configuration section | The crate of the feature that interprets it | [Add a ConfigSection](https://rohi.akagi.dev/docs/guides/add-config-section.html); never in `rohi-config` |
 //! | Flash or storage backend | `rohi-config-esp` (or a new `*-esp` crate) | Implement `ConfigStorage` |
 //! | An absolute-time source (RTC, external time) | A new portable crate implementing `rohi_time::TimeSource` | Consumers keep using `TimeService`; see [`rohi-time`](../rohi_time/index.html) |
-//! | DNS/TCP/UDP behaviour, TLS/HTTP/uplink protocols | A new portable crate over `NetworkHandle` / the `embedded-nal-async` traits | Never use `embassy-net` directly; see [Use IP networking](https://rohi.akagi.dev/guides/use-network.html) |
+//! | DNS/TCP/UDP behaviour, TLS/HTTP/uplink protocols | A new portable crate over `NetworkHandle` / the `embedded-nal-async` traits | Never use `embassy-net` directly; see [Use IP networking](https://rohi.akagi.dev/docs/guides/use-network.html) |
 //! | Another IP stack or radio | A platform crate implementing `IpBackend` / `WifiBackend` | Vendor types stay inside |
-//! | A service (status, config, actions) of a runtime | The crate that owns the runtime; register it in the firmware registries | [Add a service](https://rohi.akagi.dev/guides/add-service.html); no protocol or CLI change |
-//! | A control operation that is none of config, status or action | `rohi-control-proto` (schema), `rohi-control` (dispatch, `ControlBackend`) | [Add a control operation or an action](https://rohi.akagi.dev/guides/add-control-operation.html) |
+//! | A service (status, config, actions) of a runtime | The crate that owns the runtime; register it in the firmware registries | [Add a service](https://rohi.akagi.dev/docs/guides/add-service.html); no protocol or CLI change |
+//! | A control operation that is none of config, status or action | `rohi-control-proto` (schema), `rohi-control` (dispatch, `ControlBackend`) | [Add a control operation or an action](https://rohi.akagi.dev/docs/guides/add-control-operation.html) |
 //! | Product resource sizes and task wiring | The firmware (`resources.rs`, `tasks/`) | The product owns the RAM budget, see [`memory`] |
 //! | Anything that needs `esp-hal` / `esp-radio` | A `*-esp` platform crate | Keep the portable API free of vendor types |
 //!
@@ -278,7 +278,7 @@
 //!
 //! Exact Rust APIs are in the generated API documentation of each crate
 //! (`cargo doc --no-deps`, published on docs.rs for released crates). The
-//! [book](https://rohi.akagi.dev/) keeps the product view, the guides and the
+//! [book](https://rohi.akagi.dev/docs/) keeps the product view, the guides and the
 //! workflows. Resource limits are in [`memory`], targets and features in
 //! [`portability`] and persistent formats in [`versioning`] and `rohi-config`.
 

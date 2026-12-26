@@ -43,11 +43,11 @@ cargo check-esp32c3 && cargo check-esp32c6
 cargo flash-esp32c3  # flash a board
 ```
 
-More: [usage examples](examples/src/bin) and the **[ROHI SDK Book](https://rohi.akagi.dev)**.
+More: [usage examples](examples/src/bin) and the **[ROHI SDK Book](https://rohi.akagi.dev/docs/)**.
 
 ## 📚 Documentation
 
-* **[The Book](https://rohi.akagi.dev)** — vision, using a device, building firmware, verifying and sharing
+* **[The Book](https://rohi.akagi.dev/docs/)** — vision, using a device, building firmware, verifying and sharing
   (sources in [`docs/`](docs/README.md)).
 * [Support matrix](docs/support/overview.md) — what is supported per board, firmware and capability, and what is verified.
 * [API documentation](https://docs.rs/rohi-sdk) — SDK overview and crate map (`cargo doc --no-deps` for the whole workspace).

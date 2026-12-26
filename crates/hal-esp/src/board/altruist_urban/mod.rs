@@ -73,7 +73,7 @@
 //! an edit of these tables. The same tables, the verification status per board
 //! and capability, and the board guides are in
 //! <https://docs.rs/rohi-hal-esp> and the support matrix
-//! <https://rohi.akagi.dev/support/overview.html>.
+//! <https://rohi.akagi.dev/docs/support/overview.html>.
 //!
 //! # Microphone
 //!

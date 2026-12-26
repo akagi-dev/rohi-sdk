@@ -1,0 +1,38 @@
+{
+  "name": "rohi-console",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "generate": "buf generate",
+    "predev": "npm run generate",
+    "dev": "vite",
+    "pretypecheck": "npm run generate",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run generate",
+    "test": "vitest run",
+    "prebuild": "npm run generate",
+    "build": "tsc --noEmit && vite build",
+    "fetch-nightly": "node scripts/fetch-nightly.mjs public/flasher/firmware/nightly"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "@preact/signals": "2.12.0",
+    "esptool-js": "0.7.1",
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "26.6.12",
+    "@types/w3c-web-serial": "1.0.9",
+    "@types/web-bluetooth": "0.0.22",
+    "ajv": "8.20.0",
+    "happy-dom": "21.0.4",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

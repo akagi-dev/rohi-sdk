@@ -266,9 +266,9 @@
 //! [`NetworkHandle`], BLE and Wi-Fi coexistence and 24 h stability are listed
 //! as not yet measured. The only recorded data point is one wireless heap
 //! measurement with Wi-Fi and BLE running (chip not recorded). See
-//! <https://rohi.akagi.dev/validation/hardware-testing.html> and
-//! <https://rohi.akagi.dev/validation/host-testing.html>. How a product uses
-//! the layers: <https://rohi.akagi.dev/guides/use-network.html> and
+//! <https://rohi.akagi.dev/docs/validation/hardware-testing.html> and
+//! <https://rohi.akagi.dev/docs/validation/host-testing.html>. How a product uses
+//! the layers: <https://rohi.akagi.dev/docs/guides/use-network.html> and
 //! <https://docs.rs/rohi-net-esp>.
 
 #[cfg(test)]

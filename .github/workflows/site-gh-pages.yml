@@ -1,9 +1,14 @@
-name: Book GitHub Pages
+name: Site GitHub Pages
 
 on:
   # Runs on pushes targeting the default branch
   push:
     branches: ["master"]
+
+  # Republishes the site when a new nightly release is published, so the Flasher serves the latest images
+  workflow_run:
+    workflows: ["Nightly firmware"]
+    types: [completed]
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -23,21 +28,40 @@ concurrency:
 jobs:
   # Build job
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Setup Pages
         uses: actions/configure-pages@v6
-      - name: Build with mdBook
+      - name: Build the book
         uses: peaceiris/actions-mdbook@v2
         with:
           mdbook-version: '0.5.4'
-      - run: sh -c "cd docs && mdbook build"
+      - run: mdbook build docs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - name: Build the Console and the Flasher
+        working-directory: web/console
+        run: npm ci && npm test && npm run build
+      # GitHub release downloads send no CORS headers: stage the verified nightly images next to the Flasher
+      - name: Stage nightly firmware
+        working-directory: web/console
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/fetch-nightly.mjs dist/flasher/firmware/nightly
+      - name: Assemble the site
+        run: scripts/assemble-site.sh site
+      - name: Check the site
+        run: node scripts/check-site.mjs site
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: docs/book
+          path: site
 
   # Deployment job
   deploy:
